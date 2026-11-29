@@ -649,7 +649,11 @@ def _builtin_refusal(exc: NumberHubError) -> str:
     if exc.status in (401, 403):
         return "NumberHub refused the shop's API key (revoked, or it may not buy)"
     if exc.code == "too_many_open_topups":
-        return "too many customers have a payment address open right now; they free up within the hour"
+        # A built-in address lives BUILTIN_MINUTES (three hours), so the slots free up
+        # as the oldest addresses end, not "within the hour" as this said first.
+        hours = max(1, round(BUILTIN_MINUTES / 60))
+        return ("too many customers have a payment address open right now; they free up as the oldest "
+                f"end, within {hours} hour{'s' if hours != 1 else ''}")
     if exc.code == "amount_out_of_range":
         return f"the amount is outside NumberHub's limits (from {exc.data.get('min', '1.00')})"
     if exc.code in ("invalid_reference", "invalid_lifetime"):
