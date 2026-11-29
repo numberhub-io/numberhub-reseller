@@ -1085,6 +1085,7 @@ def build_router(reseller_id: int) -> Router:
     # ── navigation ──
     @r.message(CommandStart())
     @r.message(Command("menu"))
+    @r.message(Command("help"))         # the menu carries Support when the shop has a contact
     async def start(m: Message, reseller: Reseller, member: Member, lang: str, is_owner: bool, state: FSMContext):
         await state.clear()
         await _show(m, *await menu_screen(reseller, member, lang, is_owner))
@@ -2015,6 +2016,15 @@ def build_router(reseller_id: int) -> Router:
     # ── owner admin panel ──
     from app.bots import admin
     admin.register(r)
+
+    # ── any other command (a typo, /help in another word, an old bot's command) ──
+    # Registered after every real command and the owner's, so those still win. It got
+    # no answer at all; the menu is the way on, from any step.
+    @r.message(StateFilter("*"), F.text.startswith("/"))
+    async def unknown_command(m: Message, reseller: Reseller, member: Member, lang: str, is_owner: bool,
+                              state: FSMContext):
+        await state.clear()
+        await _show(m, *await menu_screen(reseller, member, lang, is_owner))
 
     # ── free text = service search (last, after the admin input states) ──
     @r.message(StateFilter(None), F.text, ~F.text.startswith("/"))

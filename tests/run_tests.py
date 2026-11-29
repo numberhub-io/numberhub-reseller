@@ -368,6 +368,12 @@ async def test_bot_flow():
     check("/start shows the welcome and balance", "Welcome to" in session.last_text() and "$0.00" in session.last_text())
     check("no admin button for a customer", button(session, "Admin") is None)
     check("no separate Support button in the menu", button(session, "Support") is None)
+    n = len(session.texts())
+    await dp.feed_update(bot, msg(ALICE + 100, "/help"))
+    check("/help answers with the menu (it got no answer)",
+          len(session.texts()) == n + 1 and "Welcome to" in session.last_text())
+    await dp.feed_update(bot, msg(ALICE + 100, "/whatever"))
+    check("an unknown command answers with the menu too", len(session.texts()) == n + 2 and "Welcome to" in session.last_text())
     # A catalog shaped like the live one: most popular first, raw names, ~40 apps on S.
     selling._svc_cache = (0.0, [])
     api.services = ([{"code": "ot", "name": "Any other"}, {"code": "tg", "name": "Telegram"},
