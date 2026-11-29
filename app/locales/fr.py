@@ -245,4 +245,12 @@ T = {
     'email_type_prompt': "✍️ Tapez maintenant l'adresse du site, ici dans la discussion, par exemple example.com.",
     'confirm_short': "⚠️ Il vous manque <b>{amount}</b> pour l'acheter.",
     'menu_promise': '✅ Vous ne payez que lorsque votre code arrive. Pas de code, pas de frais.',
+    # a number with no code: why, and where to try (NumberHub's why_no_code)
+    "nc_route_weak": "📉 En ce moment, les numéros de {country} reçoivent rarement un code pour <b>{service}</b>. Vous n’y êtes pour rien, et ce n’est pas qu’une question de numéro : cette route ne fonctionne plus bien pour cette application.",
+    "nc_app_blocks": "🛡 <b>{service}</b> bloque beaucoup de numéros virtuels, donc certains ne reçoivent jamais de code, quel que soit le pays. Choisir un pays où ça fonctionne encore augmente vos chances.",
+    "nc_unlucky": "🎲 {country} fonctionne habituellement pour <b>{service}</b> ; ce numéro-là n’a simplement pas reçu le code. Réessayer suffit souvent.",
+    "nc_unknown": "ℹ️ Il arrive qu’un numéro ne reçoive jamais le code : l’application peut refuser un numéro, ou le message peut se perdre en route. Un pays qui reçoit bien les codes en ce moment vous donne les meilleures chances.",
+    "nc_own_run": "🧭 Vos derniers numéros de {country} pour <b>{service}</b> n’ont reçu aucun code ({n} de suite). Après une telle série, un autre pays fonctionne mieux qu’un nouvel essai avec le même.",
+    "nc_try": "👇 Les meilleurs en ce moment pour <b>{service}</b> :",
+    "btn_nc_all": "🌍 Tous les pays",
 }

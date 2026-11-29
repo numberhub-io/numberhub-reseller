@@ -49,6 +49,7 @@ class FakeNumberHub:
         self.fail_next_buy: str | None = None       # an error code for the next POST /numbers
         self.lose_replies = 0                        # POSTs that act, then "time out"
         self.cancel_lock = 0                         # seconds_remaining for DELETE
+        self.why_no_code: dict[int, dict] = {}       # nh_id -> the why_no_code a number carries
         self.cancel_code_first = False
         self.reject_key = False
         # (service, country) -> the price POST /numbers really reserves, when the
@@ -387,7 +388,10 @@ class FakeNumberHub:
             if o is None or o.get("kind", "sms") != "sms":      # a mailbox or a rental is not a number here
                 return self._json(404, {"error": "not_found"})
             if request.method == "GET":
-                return self._json(200, {"number": self.public(o)})
+                body = self.public(o)
+                if nh_id in self.why_no_code:
+                    body["why_no_code"] = self.why_no_code[nh_id]
+                return self._json(200, {"number": body})
             if request.method == "DELETE":
                 if self.cancel_lock:
                     return self._json(409, {"error": "cancel_locked", "seconds_remaining": self.cancel_lock})

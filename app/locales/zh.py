@@ -245,4 +245,12 @@ T = {
     'email_type_prompt': '✍️ 现在就在聊天中输入网址，例如 example.com。',
     'confirm_short': '⚠️ 购买还差 <b>{amount}</b>。',
     'menu_promise': '✅ 收到验证码才扣费。没有验证码，不收费。',
+    # a number with no code: why, and where to try (NumberHub's why_no_code)
+    "nc_route_weak": "📉 目前 {country} 的号码很少能收到 <b>{service}</b> 的验证码。这不是你的问题，也不只是这个号码的问题：这条线路对该应用已经不太好用了。",
+    "nc_app_blocks": "🛡 <b>{service}</b> 会屏蔽很多虚拟号码，所以无论哪个国家，都有一些号码收不到验证码。选择一个仍能正常收码的国家，成功的机会更大。",
+    "nc_unlucky": "🎲 {country} 通常适用于 <b>{service}</b>，只是这一个号码没收到验证码。再试一次往往就能成功。",
+    "nc_unknown": "ℹ️ 有时号码就是收不到验证码：应用可能会拒绝某个号码，或者短信在途中丢失。选择一个目前收码情况良好的国家，成功的机会最大。",
+    "nc_own_run": "🧭 你最近用 {country} 的号码接收 <b>{service}</b> 的验证码都没有成功（连续 {n} 个）。出现这种情况后，换一个国家比继续用同一个国家更容易成功。",
+    "nc_try": "👇 目前 <b>{service}</b> 收码最好的国家：",
+    "btn_nc_all": "🌍 所有国家",
 }

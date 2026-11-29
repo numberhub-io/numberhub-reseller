@@ -245,4 +245,12 @@ T = {
     'email_type_prompt': '✍️ Hãy gõ địa chỉ trang web ngay tại đây trong cuộc trò chuyện, ví dụ example.com.',
     'confirm_short': '⚠️ Bạn cần thêm <b>{amount}</b> để mua.',
     'menu_promise': '✅ Bạn chỉ trả tiền khi mã đến. Không có mã, không mất phí.',
+    # a number with no code: why, and where to try (NumberHub's why_no_code)
+    "nc_route_weak": "📉 Hiện nay số của {country} hiếm khi nhận được mã <b>{service}</b>. Đây không phải lỗi của bạn, cũng không chỉ do số này: tuyến này đã không còn hoạt động tốt với ứng dụng này.",
+    "nc_app_blocks": "🛡 <b>{service}</b> chặn nhiều số ảo, nên có những số không bao giờ nhận được mã, dù ở quốc gia nào. Chọn một quốc gia vẫn còn nhận mã tốt sẽ giúp tăng cơ hội của bạn.",
+    "nc_unlucky": "🎲 {country} thường hoạt động tốt với <b>{service}</b>; chỉ là riêng số này không nhận được mã. Thử lại thường sẽ được.",
+    "nc_unknown": "ℹ️ Đôi khi một số không bao giờ nhận được mã: ứng dụng có thể từ chối số đó, hoặc tin nhắn bị thất lạc trên đường gửi. Chọn quốc gia đang nhận mã tốt lúc này sẽ cho bạn cơ hội cao nhất.",
+    "nc_own_run": "🧭 Các số gần đây nhất của bạn từ {country} cho <b>{service}</b> đều không nhận được mã ({n} số liên tiếp). Sau một chuỗi như vậy, chọn quốc gia khác sẽ hiệu quả hơn là thử lại cùng quốc gia đó.",
+    "nc_try": "👇 Đang nhận mã <b>{service}</b> tốt nhất lúc này:",
+    "btn_nc_all": "🌍 Tất cả quốc gia",
 }

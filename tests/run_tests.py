@@ -37,7 +37,7 @@ from app.models import Order, Reseller  # noqa: E402
 from fakes import iso as fakes_iso  # noqa: E402
 from app.selling import SellError, member_price, original_ceiling  # noqa: E402
 from fakes import FakeNumberHub, FakeSession, fake_bot  # noqa: E402
-from app.bots.callbacks import Adm, Ord  # noqa: E402
+from app.bots.callbacks import Adm, Cty, Ord, Svc  # noqa: E402
 
 P = F = 0
 D = Decimal
@@ -158,6 +158,52 @@ async def test_no_code_refund():
     check("member told about the refund", any("back on your balance" in x for x in session.texts()))
     fresh = await repo.get_order(o.id)
     check("order settled as released", fresh.settled == Order.RELEASED)
+    check("without a why_no_code answer: the plain refund message, no buttons",
+          "rarely" not in session.last_text() and session.last_markup() is None)
+
+    # NumberHub says why, and suggests countries; the shop offers the ones it sells, at its own price.
+    o2 = await selling.buy(r, m, "wa", "6", None)
+    api.why_no_code[o2.nh_id] = {"reason": "route_weak", "own_failures": 0,
+                                 "alternatives": [{"country": "999", "country_name": "Nowhere", "price": "0.10"},
+                                                  {"country": "187", "country_name": "USA", "price": "0.30"}]}
+    api.set_status(o2.nh_id, "expired")
+    await selling.sync_reseller(r)
+    text = session.last_text()
+    kb = session.last_markup()
+    labels = [b.text for row in (kb.inline_keyboard if kb else []) for b in row]
+    datas = [b.callback_data for row in (kb.inline_keyboard if kb else []) for b in row]
+    check("why_no_code: the refund message says why, in words",
+          "back on your balance" in text and "rarely get a code" in text and "WhatsApp" in text, text[-200:])
+    check("…and offers the suggested country this shop sells, at the shop's price, never one it does not sell",
+          any(l.startswith("🇺🇸 USA · $") for l in labels) and not any("Nowhere" in l for l in labels)
+          and any(d == Cty(code="wa", cc="187").pack() for d in datas), str(labels))
+    check("…and all countries one tap away", Svc(code="wa").pack() in datas)
+    check("…no percentage", "%" not in text)
+
+    o3 = await selling.buy(r, m, "wa", "187", None)
+    api.why_no_code[o3.nh_id] = {"reason": "unlucky", "own_failures": 4,
+                                 "alternatives": [{"country": "6", "country_name": "Indonesia", "price": "0.20"}]}
+    api.set_status(o3.nh_id, "expired")
+    await selling.sync_reseller(r)
+    text = session.last_text()
+    check("the customer's own run (4 in a row): said, and not 'trying again often works'",
+          "(4 in a row)" in text and "Trying again" not in text, text[-220:])
+
+    o4 = await selling.buy(r, m, "wa", "187", None)
+    api.why_no_code[o4.nh_id] = {"reason": "route_weak", "alternatives": []}
+    real_number = selling.client_for(r.id).number
+
+    async def broken(nh_id):
+        raise RuntimeError("down")
+    selling.client_for(r.id).number = broken
+    try:
+        api.set_status(o4.nh_id, "expired")
+        await selling.sync_reseller(r)
+    finally:
+        selling.client_for(r.id).number = real_number
+    check("the answer cannot be read: the plain refund message still goes out, and the money is released",
+          "back on your balance" in session.last_text() and "rarely" not in session.last_text()
+          and (await repo.get_order(o4.id)).settled == Order.RELEASED)
     runtime._bots.pop(r.id, None)
 
 

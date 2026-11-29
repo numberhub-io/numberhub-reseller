@@ -245,4 +245,12 @@ T = {
     'email_type_prompt': '✍️ Ketik alamat situsnya sekarang di chat ini, misalnya example.com.',
     'confirm_short': '⚠️ Saldo Anda kurang <b>{amount}</b> untuk membelinya.',
     'menu_promise': '✅ Anda hanya membayar saat kode masuk. Tidak ada kode, tidak ada biaya.',
+    # a number with no code: why, and where to try (NumberHub's why_no_code)
+    "nc_route_weak": "📉 Saat ini nomor dari {country} jarang menerima kode untuk <b>{service}</b>. Ini bukan kesalahan Anda, dan bukan hanya soal nomor ini: rute ini sedang tidak berjalan baik untuk aplikasi ini.",
+    "nc_app_blocks": "🛡 <b>{service}</b> memblokir banyak nomor virtual, jadi sebagian nomor tidak pernah menerima kode, apa pun negaranya. Memilih negara yang masih berhasil akan memperbesar peluang Anda.",
+    "nc_unlucky": "🎲 {country} biasanya berhasil untuk <b>{service}</b>; hanya nomor yang satu ini tidak menerima kode. Mencoba lagi sering kali berhasil.",
+    "nc_unknown": "ℹ️ Terkadang sebuah nomor tidak pernah menerima kode: aplikasi bisa menolak nomor tersebut, atau pesannya hilang di jalan. Negara yang pengirimannya sedang lancar memberi Anda peluang terbaik.",
+    "nc_own_run": "🧭 Nomor-nomor terakhir Anda dari {country} untuk <b>{service}</b> tidak menerima kode ({n} berturut-turut). Setelah rangkaian seperti ini, negara lain lebih berhasil daripada mencoba negara yang sama lagi.",
+    "nc_try": "👇 Paling lancar untuk <b>{service}</b> saat ini:",
+    "btn_nc_all": "🌍 Semua negara",
 }
