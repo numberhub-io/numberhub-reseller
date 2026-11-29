@@ -126,6 +126,7 @@ T = {
     'pay_pick_amount_both': '💳 <b>Bakiye ekle</b>\n\nNe kadar eklemek istiyorsunuz? QRIS (rupiah) veya kriptoyla ödersiniz ve ödeme ulaşır ulaşmaz bakiyeniz kendiliğinden artar.',
     'pay_usd_note': 'Tutarlar ABD doları ($) cinsindendir.',
     'pay_rate_note': 'Burada {usd} = {idr}.',
+    'pay_qris_fee': 'QRIS ödeme ücreti dahildir: {fee}.',
     'pay_type_amount_idr': '✏️ Tutarı dolar olarak gönderin, örneğin <code>2</code>, veya rupiah olarak, örneğin <code>Rp 30.000</code>.',
     'pay_bad_amount_idr': '❌ <b>{min}</b> ile <b>{max}</b> arasında bir tutar gönderin veya rupiah olarak <b>{idr_min}</b> ile <b>{idr_max}</b> arasında, örneğin <code>Rp 30.000</code>.',
     # email codes

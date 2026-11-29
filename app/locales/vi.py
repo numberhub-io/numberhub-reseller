@@ -126,6 +126,7 @@ T = {
     'pay_pick_amount_both': '💳 <b>Nạp số dư</b>\n\nBạn muốn nạp bao nhiêu? Bạn thanh toán qua QRIS (rupiah) hoặc bằng tiền mã hóa, và số dư tự tăng ngay khi khoản thanh toán đến.',
     'pay_usd_note': 'Số tiền tính bằng đô la Mỹ ($).',
     'pay_rate_note': 'Ở đây {usd} = {idr}.',
+    'pay_qris_fee': 'Đã bao gồm phí thanh toán QRIS: {fee}.',
     'pay_type_amount_idr': '✏️ Gửi số tiền bằng đô la, ví dụ <code>2</code>, hoặc bằng rupiah, ví dụ <code>Rp 30.000</code>.',
     'pay_bad_amount_idr': '❌ Gửi số tiền từ <b>{min}</b> đến <b>{max}</b>, hoặc bằng rupiah từ <b>{idr_min}</b> đến <b>{idr_max}</b>, ví dụ <code>Rp 30.000</code>.',
     # email codes

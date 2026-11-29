@@ -9,14 +9,27 @@ from decimal import Decimal
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from app import currency
 from app.bots.callbacks import Cty, Em, Nav, Ord, Svc
 from app.i18n import t
 from app.models import Member, Order
 from app.numberhub import flag
 
 
-def money(x) -> str:
+def usd(x) -> str:
+    """Dollars, always: the owner's screens and alerts, gateway amounts."""
     return f"${Decimal(str(x or 0)):.2f}"
+
+
+def money(x) -> str:
+    """An amount as this shop's customers read it (app/currency): dollars (the
+    default), rupiah, or dollars with rupiah after them."""
+    shown = currency.current()
+    if not shown:
+        return usd(x)
+    mode, rate = shown
+    rp = currency.rupiah_of(x, rate)
+    return rp if mode == currency.IDR else f"{usd(x)} ({rp})"
 
 
 def esc(x) -> str:

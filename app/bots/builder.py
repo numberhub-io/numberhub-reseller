@@ -20,7 +20,7 @@ from app.bots import errors
 from app.config import settings
 from app.models import Reseller
 from app.numberhub import NumberHub, NumberHubError, dec
-from app.texts import esc, money
+from app.texts import esc, usd as money
 
 log = logging.getLogger(__name__)
 router = Router(name="builder")

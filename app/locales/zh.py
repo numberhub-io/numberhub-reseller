@@ -126,6 +126,7 @@ T = {
     'pay_pick_amount_both': '💳 <b>充值余额</b>\n\n您想充值多少？可通过 QRIS（印尼盾）或加密货币支付，款项到账后余额会自动增加。',
     'pay_usd_note': '金额以美元 ($) 计。',
     'pay_rate_note': '本店 {usd} = {idr}。',
+    'pay_qris_fee': '已包含 QRIS 支付手续费：{fee}。',
     'pay_type_amount_idr': '✏️ 请发送美元金额，例如 <code>2</code>，或印尼盾金额，例如 <code>Rp 30.000</code>。',
     'pay_bad_amount_idr': '❌ 请发送 <b>{min}</b> 到 <b>{max}</b> 之间的金额，或 <b>{idr_min}</b> 到 <b>{idr_max}</b> 之间的印尼盾金额，例如 <code>Rp 30.000</code>。',
     # email codes

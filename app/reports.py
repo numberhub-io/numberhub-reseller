@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from app import repo
 from app.models import Reseller
-from app.texts import esc, money
+from app.texts import esc, usd as money
 
 log = logging.getLogger(__name__)
 REPORT_HOUR_UTC = 5

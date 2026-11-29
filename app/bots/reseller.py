@@ -18,7 +18,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app import payments, repo, selling
+from app import currency, payments, repo, selling
 from app.bots import errors
 from app.bots.callbacks import AZ, Adm, Buy, Cty, Em, Es, Lang, Nav, Noop, Ord, Pay, Px, Rn, Svc, SvcPage
 from app.catalog_ui import ANY_OTHER, LETTERS, POPULAR, by_letter, icon, letter_counts, more_popular, nice_name
@@ -26,7 +26,7 @@ from app.i18n import LANGS, resolve, t
 from app.models import Member, Order, Reseller
 from app.selling import SellError
 from app.texts import (after_credit_kb, days_label, esc, esim_card, money, order_card, proxy_card, rent_period,
-                       rent_service_label)
+                       rent_service_label, usd)
 
 log = logging.getLogger(__name__)
 AZ_PAGE = 30
@@ -121,9 +121,11 @@ class Context(BaseMiddleware):
         data.update(reseller=reseller, member=member, lang=lang, is_owner=is_owner)
         if not is_owner:
             await _note_steps(event, reseller.id, member.id)
+        token = currency.set_for(reseller)          # prices in the shop's currency (app/currency.py)
         try:
             return await handler(event, data)
         finally:
+            currency.reset(token)
             await _stamp_form(state)
 
 
@@ -656,10 +658,11 @@ async def send_qris(target, p, lang: str) -> None:
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     kb.adjust(1)
     msg = target.message if isinstance(target, CallbackQuery) else target
+    caption = t(lang, "pay_qris", idr=rupiah(d.get("idr", 0)), amount=money(p.amount), minutes=max(1, left))
+    if d.get("fee_idr"):
+        caption += "\n" + t(lang, "pay_qris_fee", fee=rupiah(d["fee_idr"]))
     await msg.answer_photo(BufferedInputFile(payments.qr_png(d.get("qr", "")), filename="qris.png"),
-                           caption=t(lang, "pay_qris", idr=rupiah(d.get("idr", 0)), amount=money(p.amount),
-                                     minutes=max(1, left)) + "\n\n" + t(lang, "pay_qris_phone"),
-                           reply_markup=kb.as_markup())
+                           caption=caption + "\n\n" + t(lang, "pay_qris_phone"), reply_markup=kb.as_markup())
 
 
 def address_screen(p, lang: str):
@@ -693,8 +696,9 @@ def rupiah_range(reseller: Reseller) -> tuple[int, int] | None:
     if low > lim[1]:
         return None
     bottom = max(payments.Kasera.MIN_IDR, payments.usd_to_idr(reseller, low) or 0)
-    most = payments.idr_to_usd(reseller, payments.Kasera.MAX_IDR)
-    top = (payments.Kasera.MAX_IDR if most is not None and most <= lim[1]
+    ceiling = payments.deposit_idr_max(reseller)
+    most = payments.idr_to_usd(reseller, ceiling)
+    top = (ceiling if most is not None and most <= lim[1]
            else int(lim[1] * payments.kasera_rate(reseller)))
     return (bottom, top) if bottom <= top else None
 
@@ -712,9 +716,11 @@ async def pay_amount_screen(reseller: Reseller, member: Member, lang: str):
     # How this shop is paid, in its own words: a shop that only takes QRIS said
     # "You pay by crypto" until 2026-11-24.
     text = t(lang, "pay_pick_amount_qris" if qris and not crypto else "pay_pick_amount_both" if qris else "pay_pick_amount")
-    text += "\n\n" + t(lang, "pay_usd_note")
-    if qris:
-        text += " " + t(lang, "pay_rate_note", usd=money(Decimal("1")), idr=rupiah(payments.kasera_rate(reseller)))
+    # A shop that shows prices in rupiah only does not say "amounts are in dollars".
+    if not currency.rupiah_only():
+        text += "\n\n" + t(lang, "pay_usd_note")
+        if qris:
+            text += " " + t(lang, "pay_rate_note", usd=usd(Decimal("1")), idr=rupiah(payments.kasera_rate(reseller)))
     text += "\n" + t(lang, "dep_min", min=money(low))
     if getattr(reseller, "pay_note", None):
         text += "\n\n" + esc(reseller.pay_note)
@@ -738,6 +744,7 @@ async def pay_amount_screen(reseller: Reseller, member: Member, lang: str):
     for p in presets:
         # A shop paid only by QRIS shows what each amount is in rupiah.
         label = money(p) + (f" · {rupiah(payments.usd_to_idr(reseller, p))}" if qris and not crypto
+                            and not currency.shows_rupiah()
                             and payments.takes(reseller, payments.KASERA, p) else "")
         kb.button(text=label, callback_data=Pay(a="amt", c=int(p * 100)))
     sizes += [2] * (len(presets) // 2) + ([1] if len(presets) % 2 else [])

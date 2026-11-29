@@ -22,7 +22,7 @@ import re
 import time
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-from app import repo
+from app import currency, repo
 from app.config import settings
 from app.models import Member, Order, PriceRule, Reseller
 from app.numberhub import NumberHub, NumberHubError, TransportError, authoritative, dec, flag
@@ -1055,6 +1055,7 @@ async def esim_live(reseller: Reseller, order: Order) -> dict | None:
     return nh
 
 
+@currency.with_shop
 async def send_esim(bot, reseller: Reseller, member: Member, order: Order) -> bool:
     """The eSIM is ready: its QR and its card go to the customer. The QR is drawn here
     from the install code, so no picture comes from anywhere else. False = not sent
@@ -1535,6 +1536,7 @@ async def _recover_one(order: Order) -> None:
             await _show_recovered(reseller, order.id)
 
 
+@currency.with_shop
 async def _show_recovered(reseller: Reseller, order_id: int) -> None:
     """The member was told "processing": send them the number now."""
     from app import runtime, texts
@@ -1629,6 +1631,7 @@ CARD_TICK_SEC = 20
 OFFLIST_PER_PASS = 4          # GET /numbers/{id} per pass for orders past the list's 100
 
 
+@currency.with_shop
 async def sync_reseller(reseller: Reseller) -> None:
     """One pass: mirror NumberHub's state of this reseller's live orders, settle
     the ended ones, tell members about codes, and refresh their cards. One list

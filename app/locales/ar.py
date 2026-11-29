@@ -126,6 +126,7 @@ T = {
     'pay_pick_amount_both': '💳 <b>إضافة رصيد</b>\n\nكم تريد أن تضيف؟ تدفع عبر QRIS (بالروبية) أو بالعملات الرقمية، ويزيد رصيدك تلقائيًا فور وصول الدفعة.',
     'pay_usd_note': 'المبالغ بالدولار الأمريكي ($).',
     'pay_rate_note': 'هنا {usd} = {idr}.',
+    'pay_qris_fee': 'يشمل هذا رسوم الدفع عبر QRIS: {fee}.',
     'pay_type_amount_idr': '✏️ أرسل المبلغ بالدولار، مثلًا <code>2</code>، أو بالروبية، مثلًا <code>Rp 30.000</code>.',
     'pay_bad_amount_idr': '❌ أرسل مبلغًا من <b>{min}</b> إلى <b>{max}</b>، أو بالروبية من <b>{idr_min}</b> إلى <b>{idr_max}</b>، مثلًا <code>Rp 30.000</code>.',
     # email codes

@@ -135,6 +135,7 @@ T = {
     'pay_pick_amount_both': '💳 <b>Add balance</b>\n\nHow much do you want to add? You pay by QRIS (rupiah) or by crypto, and your balance goes up by itself as soon as the payment arrives.',
     'pay_usd_note': 'Amounts are in US dollars ($).',
     'pay_rate_note': 'Here {usd} = {idr}.',
+    'pay_qris_fee': 'Includes the QRIS payment fee: {fee}.',
     'pay_type_amount_idr': '✏️ Send the amount in dollars, for example <code>2</code>, or in rupiah, for example <code>Rp 30.000</code>.',
     'pay_bad_amount_idr': '❌ Send an amount from <b>{min}</b> to <b>{max}</b>, or in rupiah from <b>{idr_min}</b> to <b>{idr_max}</b>, for example <code>Rp 30.000</code>.',
     # email codes

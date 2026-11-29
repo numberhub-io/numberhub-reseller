@@ -126,6 +126,7 @@ T = {
     'pay_pick_amount_both': '💳 <b>Adicionar saldo</b>\n\nQuanto você quer adicionar? Você paga por QRIS (rupias) ou com cripto e seu saldo sobe sozinho assim que o pagamento chegar.',
     'pay_usd_note': 'Os valores estão em dólares americanos ($).',
     'pay_rate_note': 'Aqui {usd} = {idr}.',
+    'pay_qris_fee': 'Inclui a taxa de pagamento QRIS: {fee}.',
     'pay_type_amount_idr': '✏️ Envie o valor em dólares, por exemplo <code>2</code>, ou em rupias, por exemplo <code>Rp 30.000</code>.',
     'pay_bad_amount_idr': '❌ Envie um valor de <b>{min}</b> a <b>{max}</b>, ou em rupias de <b>{idr_min}</b> a <b>{idr_max}</b>, por exemplo <code>Rp 30.000</code>.',
     # email codes

@@ -3058,14 +3058,15 @@ async def test_small_topups_and_rupiah():
     await dp.feed_update(bot, msg(OWNER, gw.ks_key))
     await repo.update_reseller(r.id, kasera_rate=D("16500"), kasera_auto=0)
     r = await repo.get_reseller(r.id)
-    check("QRIS starts at $0.50 (the gateway's own floor is Rp 5.000) and ends at what one QR can carry",
-          payments.limits(r) == (D("0.50"), D("60.60")) and payments.method_limits(r, payments.KASERA) == (D("0.50"), D("60.60"))
+    check("QRIS starts at the gateway's own Rp 5.000 ($0.31 at this rate; the platform's floor is $0.30) and ends "
+          "at what one QR can carry",
+          payments.limits(r) == (D("0.31"), D("60.60")) and payments.method_limits(r, payments.KASERA) == (D("0.31"), D("60.60"))
           and payments.presets(r) == [D("0.5"), D("1"), D("2"), D("5"), D("10"), D("20"), D("50")], str(payments.limits(r)))
     await top_up(9901)
     text = session.last_text()
     check("the screen says how THIS shop is paid, that amounts are dollars, and what a dollar is in rupiah",
           "You pay in rupiah by QRIS" in text and "crypto" not in text and "Amounts are in US dollars ($)." in text
-          and "Here $1.00 = Rp 16.500." in text and "Minimum: <b>$0.50</b>" in text, text[:300])
+          and "Here $1.00 = Rp 16.500." in text and "Minimum: <b>$0.31</b>" in text, text[:300])
     check("each amount button carries its rupiah, from $0.50 up to what one QR can carry",
           button(session, "$0.50 · Rp 8.250") is not None and button(session, "$50.00 · Rp 825.000") is not None
           and button(session, "$100") is None)
@@ -3076,7 +3077,7 @@ async def test_small_topups_and_rupiah():
     await dp.feed_update(bot, tap(9902, button(session, "Other amount")))
     check("'Other amount' asks for dollars or rupiah, with an example of each",
           "in dollars" in session.last_text() and "or in rupiah" in session.last_text()
-          and "Rp 30.000" in session.last_text() and "Minimum: <b>$0.50</b>" in session.last_text())
+          and "Rp 30.000" in session.last_text() and "Minimum: <b>$0.31</b>" in session.last_text())
     await dp.feed_update(bot, msg(9902, "13.000"))
     mem = await repo.get_or_create_member(r.id, 9902, None, None)
     p = (await repo.open_payments(mem.id))[0]
@@ -3100,21 +3101,21 @@ async def test_small_topups_and_rupiah():
     check("dollars still work, with a comma too: $0.50", made == 1 and gw.ks_bodies[-1]["amount"] == 8250)
     made, text = await typed(9921, "4.000")
     check("under the gateway's Rp 5.000: asked again with both ranges, nothing opened",
-          made == 0 and "from <b>$0.50</b> to <b>$60.60</b>" in text and "from <b>Rp 8.250</b> to <b>Rp 1.000.000</b>" in text,
+          made == 0 and "from <b>$0.31</b> to <b>$60.60</b>" in text and "from <b>Rp 5.115</b> to <b>Rp 1.000.000</b>" in text,
           text[:200])
-    for text in ("5.000", "2.000.000", "0.40", "100", "$5 idr", "abc", "Rp 13.000,50"):
+    for text in ("5.000", "2.000.000", "0.20", "100", "$5 idr", "abc", "Rp 13.000,50"):
         made, answer = await typed(9921, text)
-        if made or "from <b>$0.50</b>" not in answer:
+        if made or "from <b>$0.31</b>" not in answer:
             wrong.append((text, made, answer[:60]))
     check("too little, too much, two currencies, not a number: asked again, nothing opened", not wrong, str(wrong))
 
     # ── the owner's own minimum and note ──
     await dp.feed_update(bot, msg(OWNER, "/admin"))
     await dp.feed_update(bot, tap(OWNER, button(session, "Payments")))
-    check("the owner sees what applies now", "from <b>$0.50</b> to <b>$60.60</b> at a time" in session.last_text()
+    check("the owner sees what applies now", "from <b>$0.31</b> to <b>$60.60</b> at a time" in session.last_text()
           and button(session, "Note for customers") is not None)
     await dp.feed_update(bot, tap(OWNER, button(session, "Minimum")))
-    check("…and is told the floors when setting a minimum", "<b>$0.50</b> by QRIS" in session.last_text())
+    check("…and is told the floors when setting a minimum", "<b>$0.31</b> by QRIS" in session.last_text())
     await dp.feed_update(bot, msg(OWNER, "2"))
     r = await repo.get_reseller(r.id)
     check("the owner's own minimum counts when it is higher", payments.limits(r) == (D("2.00"), D("60.60"))
@@ -3151,7 +3152,7 @@ async def test_small_topups_and_rupiah():
     await dp.feed_update(bot, msg(OWNER, gw.ox_key))
     r = await repo.get_reseller(r.id)
     n_ox = len(gw.ox)
-    check("with crypto too the shop takes $0.50 to $1000", payments.limits(r) == (D("0.50"), D("1000"))
+    check("with crypto too the shop takes $0.31 to $1000", payments.limits(r) == (D("0.31"), D("1000"))
           and not payments.takes(r, payments.OXAPAY, D("0.50")) and payments.takes(r, payments.OXAPAY, D("1"))
           and not payments.takes(r, payments.KASERA, D("100")))
     await top_up(9930)
@@ -5162,8 +5163,8 @@ async def test_first_payment_path():
     check("the QR's caption says how to pay from the same phone, in the customer's language",
           "Bayar dari HP ini?" in caption and "galeri" in caption, caption[-160:])
     await dp.feed_update(bot, tap(looker, Cty(code="wa", cc="187").pack()))
-    check("a shop that takes QRIS from $0.50: the button for a $0.39 number adds $0.50",
-          button(session, "Add $0.50") == Pay(a="amt", c=50).pack(), str(labels()))
+    check("a shop that takes QRIS from $0.30: the button for a $0.39 number adds exactly $0.39",
+          button(session, "Add $0.39") == Pay(a="amt", c=39).pack(), str(labels()))
     long = [lang for lang in LANGS if len(_table(lang)["pay_qris"].format(idr="Rp 1.000.000", amount="$60.00", minutes=60)
                                           + "\n\n" + _table(lang)["pay_qris_phone"]) > 1024 or "pay_qris_phone" not in _table(lang)
             or "btn_topup_gap" not in _table(lang)]
@@ -5480,6 +5481,145 @@ async def test_ux_review_batch():
     runtime._bots.pop(r.id, None)
 
 
+async def test_rupiah_prices_and_qris_fee():
+    """A shop owner in Indonesia (2026-11-29): QRIS top-ups from $0.30, KaseraPay's fee paid by the
+    customer (the QR asks for the top-up plus the fee, and the top-up arrives in full), and prices
+    shown to customers in rupiah or in dollars with rupiah, while balances and the owner's screens
+    stay in dollars."""
+    print("QRIS from $0.30, the customer pays the fee, prices in rupiah")
+    from aiogram.methods import SendMessage, SendPhoto
+    from app import currency, fx, payments, texts
+    from app.bots.reseller import build_router
+    from app.models import Payment
+    from fakes import FakeFx, FakeGateways
+    gw = FakeGateways()
+    gw.next = 9000
+    payments.TRANSPORT = gw.transport()
+    fakefx = FakeFx()
+    fx.TRANSPORT, fx._rate = fakefx.transport(), None
+    await fx.refresh()
+    api = FakeNumberHub()
+    r = await make_reseller(api, bot_id=86460)
+    session = FakeSession()
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+    photos = lambda uid: [m for m in session.requests if isinstance(m, SendPhoto) and m.chat_id == uid]  # noqa: E731
+    rp = lambda n: "Rp " + f"{int(n):,}".replace(",", ".")  # noqa: E731
+
+    # ── the fee arithmetic ──
+    bad = [d for d in (1, 5000, 5562, 9999, 18540, 123457, 992750)
+           if payments.kasera_gross(d) - payments.kasera_fee(payments.kasera_gross(d)) < d
+           or payments.kasera_gross(d) - 1 - payments.kasera_fee(payments.kasera_gross(d) - 1) >= d]
+    check("the QR with the fee is the smallest that leaves the whole top-up after 0.7% + Rp 250", not bad, str(bad))
+    check("KaseraPay's own example: Rp 100.000 carries a fee of Rp 950", payments.kasera_fee(100000) == 950)
+
+    async def top_up(uid):
+        await dp.feed_update(bot, msg(uid, "/start"))
+        await dp.feed_update(bot, tap(uid, button(session, "Balance")))
+        await dp.feed_update(bot, tap(uid, button(session, "Add balance")))
+
+    async def rupiah_screen():
+        await dp.feed_update(bot, msg(OWNER, "/admin"))
+        await dp.feed_update(bot, tap(OWNER, button(session, "Payments")))
+        await dp.feed_update(bot, tap(OWNER, button(session, "Rupiah for $1")))
+
+    # ── QRIS from $0.30 ──
+    await dp.feed_update(bot, msg(OWNER, "/admin"))
+    await dp.feed_update(bot, tap(OWNER, button(session, "Payments")))
+    await dp.feed_update(bot, tap(OWNER, button(session, "Connect 🇮🇩 KaseraPay")))
+    await dp.feed_update(bot, msg(OWNER, gw.ks_key))
+    await repo.update_reseller(r.id, kasera_rate=D("18540"), kasera_auto=0)
+    r = await repo.get_reseller(r.id)
+    check("at Rp 18.540 for $1 QRIS starts at $0.30 (Rp 5.562, above the gateway's Rp 5.000)",
+          payments.limits(r)[0] == D("0.30") and payments.presets(r)[0] == D("0.3"), str(payments.limits(r)))
+    await top_up(9951)
+    check("the top-up screen offers $0.30 with its rupiah", button(session, "$0.30 · Rp 5.562") is not None,
+          session.last_text()[:200])
+    await dp.feed_update(bot, tap(9951, button(session, "$0.30")))
+    check("by default the owner pays the fee: the QR asks Rp 5.562 and names no fee",
+          gw.ks_bodies[-1]["amount"] == 5562 and "QRIS payment fee" not in photos(9951)[-1].caption)
+
+    # ── the customer pays the fee ──
+    await rupiah_screen()
+    check("the owner sees who pays the fee, and a switch",
+          "paid by <b>you</b>" in session.last_text() and button(session, "My customer pays the fee") is not None)
+    await dp.feed_update(bot, tap(OWNER, button(session, "My customer pays the fee")))
+    r = await repo.get_reseller(r.id)
+    check("switched on: the screen says so and what a $1.00 top-up then costs (Rp 18.540 + fee)",
+          r.kasera_fee_customer == 1 and "paid by your <b>customer</b>" in session.last_text()
+          and rp(payments.kasera_gross(18540)) in session.last_text() and button(session, "I pay the fee") is not None,
+          session.last_text()[-300:])
+    await top_up(9952)
+    await dp.feed_update(bot, tap(9952, button(session, "$0.30")))
+    g = payments.kasera_gross(5562)
+    mem = await repo.get_or_create_member(r.id, 9952, None, None)
+    p = (await repo.open_payments(mem.id))[0]
+    d = payments.details(p)
+    cap = photos(9952)[-1].caption
+    check("the QR asks for the top-up plus the fee and says so; the top-up stays $0.30",
+          gw.ks_bodies[-1]["amount"] == g and d["idr"] == g and d["deposit_idr"] == 5562 and d["fee_idr"] == g - 5562
+          and p.amount == D("0.30") and rp(g) in cap and f"Includes the QRIS payment fee: {rp(g - 5562)}" in cap, cap[:220])
+    gw.ks[p.invoice_id]["status"] = "succeeded"
+    await asyncio.gather(payments.poll_all(), payments.poll_all())
+    owner_says = [x.text or "" for x in session.requests if isinstance(x, SendMessage) and x.chat_id == OWNER]
+    check("paid: the whole $0.30 is added once, and the owner is told the customer paid the fee",
+          (await repo.get_member(mem.id)).balance == D("0.30") and (await repo.get_payment(p.id)).status == Payment.PAID
+          and any("the customer paid the fee" in x for x in owner_says), (owner_says or [""])[-1][:200])
+    check("one QR still carries at most Rp 1.000.000, fee included",
+          payments.deposit_idr_max(r) == 1000000 - payments.kasera_fee(1000000)
+          and payments.kasera_gross(payments.deposit_idr_max(r)) <= 1000000)
+    await top_up(9953)
+    await dp.feed_update(bot, tap(9953, button(session, "Other amount")))
+    await dp.feed_update(bot, msg(9953, "Rp 20.000"))
+    check("typed rupiah are the top-up: the QR adds the fee on top",
+          gw.ks_bodies[-1]["amount"] == payments.kasera_gross(20000), str(gw.ks_bodies[-1]))
+    await rupiah_screen()
+    await dp.feed_update(bot, tap(OWNER, button(session, "I pay the fee")))
+    check("…and off again", (await repo.get_reseller(r.id)).kasera_fee_customer == 0)
+
+    # ── prices in rupiah ──
+    await rupiah_screen()
+    check("dollars by default, with a switch to rupiah and to both",
+          "Prices your customers see</b>: dollars" in session.last_text()
+          and button(session, "Show prices in rupiah") is not None and button(session, "Show dollars with rupiah") is not None)
+    await dp.feed_update(bot, tap(OWNER, button(session, "Show prices in rupiah")))
+    check("switched to rupiah, with an example", (await repo.get_reseller(r.id)).price_currency == "idr"
+          and "Rp 9.270" in session.last_text(), session.last_text()[-300:])
+    await dp.feed_update(bot, msg(9952, "/start"))
+    menu = session.last_text()
+    check("a customer's balance reads in rupiah", "Rp 5.562" in menu and "$0.30" not in menu, menu[:240])
+    await top_up(9952)
+    text = session.last_text()
+    check("the top-up screen: rupiah, no 'amounts are in dollars', no amount written twice",
+          "Amounts are in US dollars" not in text and button(session, "Rp 5.562") is not None
+          and button(session, "Rp 5.562 · Rp") is None, text[:300])
+    await dp.feed_update(bot, msg(OWNER, "/admin"))
+    check("the owner's own screens stay in dollars", re.search(r"\$\d+\.\d\d", session.last_text()) is not None,
+          session.last_text()[:200])
+    await rupiah_screen()
+    await dp.feed_update(bot, tap(OWNER, button(session, "Show dollars with rupiah")))
+    await dp.feed_update(bot, msg(9952, "/start"))
+    check("both: dollars with rupiah after them", "$0.30 (Rp 5.562)" in session.last_text(), session.last_text()[:240])
+    fresh = await repo.get_reseller(r.id)
+
+    @currency.with_shop
+    async def drawn(reseller):
+        return texts.money(D("0.50"))
+    check("a background pass for the shop draws its customers' amounts the same way, and nothing leaks after it",
+          await drawn(fresh) == "$0.50 (Rp 9.270)" and texts.money(D("0.50")) == "$0.50")
+    await repo.update_reseller(r.id, kasera_rate=None, kasera_auto=0)
+    check("no rupiah rate: prices fall back to dollars", currency.for_shop(await repo.get_reseller(r.id)) is None)
+    await repo.update_reseller(r.id, kasera_rate=D("18540"), price_currency=None)
+    check("the default is dollars", currency.for_shop(await repo.get_reseller(r.id)) is None)
+    missing = [lang for lang in LANGS if "{fee}" not in _table(lang).get("pay_qris_fee", "")]
+    same = [lang for lang in LANGS if lang != "en" and _table(lang).get("pay_qris_fee") == _table("en")["pay_qris_fee"]]
+    check("the fee line exists in all 14 languages, translated, with its {fee}", not missing and not same,
+          f"{missing} {same}")
+    runtime._bots.pop(r.id, None)
+
+
 async def main():
     await init_db()
     test_prices()
@@ -5491,7 +5631,7 @@ async def main():
                test_review_defects_2026_11_25, test_commission_per_product, test_first_payment_path,
                test_every_mailbox, test_ux_review_batch,
                test_back_to_the_purchase,
-               test_cards_render):
+               test_cards_render, test_rupiah_prices_and_qris_fee):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

@@ -73,6 +73,12 @@ class Reseller(Base):
     # percent when the owner set one; otherwise the fixed kasera_rate above is used.
     kasera_auto: Mapped[int | None] = mapped_column(Integer, nullable=True)
     kasera_extra: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # 1 = the customer pays KaseraPay's QRIS fee: the QR asks for the top-up plus the
+    # fee, and the top-up is what is added (payments.kasera_gross). None/0 = the owner.
+    kasera_fee_customer: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # What customers read prices in: "usd" (None = the default), "idr" or "both", at
+    # the QRIS rate above (app/currency.py). Balances stay in dollars.
+    price_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # Built-in USDT payments (app/payments.py, provider "numberhub"): the customer
     # pays to an address NumberHub opens with the shop's own API key, and the money
     # is added to the shop's NumberHub wallet. 1 = on, 0 = off, None = the

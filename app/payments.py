@@ -139,13 +139,14 @@ MAX_AMOUNT = Decimal("1000")
 PRESETS = (Decimal("1"), Decimal("2"), Decimal("5"), Decimal("10"), Decimal("20"), Decimal("50"))
 # A shop that can take less than a dollar (QRIS) offers small amounts first: its
 # customers buy numbers that cost cents (a shop owner asked for $0.50, 2026-11-24).
-PRESETS_SMALL = (Decimal("0.5"), Decimal("1"), Decimal("2"), Decimal("5"), Decimal("10"), Decimal("20"),
-                 Decimal("50"))
+PRESETS_SMALL = (Decimal("0.3"), Decimal("0.5"), Decimal("1"), Decimal("2"), Decimal("5"), Decimal("10"),
+                 Decimal("20"), Decimal("50"))
 # The smallest automatic top-up anywhere, and the floor of each way to pay. Crypto
 # stays at a dollar: the wallet the built-in payments go to takes no less, and a
-# network fee eats a smaller payment. QRIS has no such cost: its floor is the
-# gateway's own, in rupiah (kasera_limits).
-MIN_AMOUNT = Decimal("0.50")
+# network fee eats a smaller payment. QRIS has no such cost: its floor is $0.30 (the
+# same shop owner asked again, 2026-11-29; $0.50 before) and never under the
+# gateway's own Rp 5.000 at the shop's rate (kasera_limits).
+MIN_AMOUNT = Decimal("0.30")
 CRYPTO_MIN = Decimal("1")
 # Tests swap in an httpx.MockTransport here.
 TRANSPORT: httpx.AsyncBaseTransport | None = None
@@ -302,6 +303,9 @@ class Kasera:
     # its docs say 1,000). Above 1,000,000 it wants buyer and delivery details.
     MIN_IDR, MAX_IDR = 5000, 1_000_000
     USUAL_RATE = (13_000, 22_000)          # rupiah for a dollar: outside it the owner is asked to check
+    # Its QRIS fee (its fees page, 28 Oct 2026): 0.7 %, rounded up to a whole rupiah,
+    # plus Rp 250, on a paid payment. The API has no switch for "the buyer pays".
+    FEE_PCT, FEE_FIXED = Decimal("0.7"), 250
 
     def __init__(self, key: str):
         self.key = key
@@ -388,6 +392,37 @@ def qr_png(text: str) -> bytes:
     return buf.getvalue()
 
 
+def kasera_fee(gross: int) -> int:
+    """KaseraPay's fee on a QRIS payment of `gross` rupiah."""
+    pct = (Decimal(int(gross)) * Kasera.FEE_PCT / 100).to_integral_value(rounding="ROUND_UP")
+    return int(pct) + Kasera.FEE_FIXED
+
+
+def kasera_gross(deposit_idr: int) -> int:
+    """What a customer pays so that, after KaseraPay's fee, the shop receives
+    `deposit_idr`: the smallest such whole rupiah."""
+    d = int(deposit_idr)
+    g = int(((Decimal(d) + Kasera.FEE_FIXED) / (1 - Kasera.FEE_PCT / 100)).to_integral_value(rounding="ROUND_UP"))
+    while g - kasera_fee(g) < d:
+        g += 1
+    while g - 1 - kasera_fee(g - 1) >= d:
+        g -= 1
+    return g
+
+
+def kasera_fee_customer(reseller: Reseller) -> bool:
+    """Whether this shop's customers pay KaseraPay's fee on top of their top-up."""
+    return bool(getattr(reseller, "kasera_fee_customer", None))
+
+
+def deposit_idr_max(reseller: Reseller) -> int:
+    """The largest top-up in rupiah one QR can carry: the gateway's ceiling, less
+    its fee when the customer pays it (the QR asks for the top-up plus the fee)."""
+    if not kasera_fee_customer(reseller):
+        return Kasera.MAX_IDR
+    return Kasera.MAX_IDR - kasera_fee(Kasera.MAX_IDR)
+
+
 def kasera_auto(reseller: Reseller) -> bool:
     """Whether this shop turns dollars into rupiah at today's rate by itself."""
     return bool(getattr(reseller, "kasera_auto", None))
@@ -421,7 +456,7 @@ def kasera_limits(reseller: Reseller) -> tuple[Decimal, Decimal] | None:
         return None
     cent = Decimal("0.01")
     low = (Decimal(Kasera.MIN_IDR) / rate).quantize(cent, rounding="ROUND_UP")
-    high = (Decimal(Kasera.MAX_IDR) / rate).quantize(cent, rounding="ROUND_DOWN")
+    high = (Decimal(deposit_idr_max(reseller)) / rate).quantize(cent, rounding="ROUND_DOWN")
     return max(low, cent), high
 
 
@@ -435,7 +470,7 @@ def idr_to_usd(reseller: Reseller, idr: int) -> Decimal | None:
     DOWN to the cent: the customer is never given more than their rupiah bought.
     None = no rate, or outside what one QRIS payment can be."""
     rate = kasera_rate(reseller)
-    if rate is None or not Kasera.MIN_IDR <= int(idr) <= Kasera.MAX_IDR:
+    if rate is None or not Kasera.MIN_IDR <= int(idr) <= deposit_idr_max(reseller):
         return None
     usd = (Decimal(int(idr)) / rate).quantize(Decimal("0.01"), rounding="ROUND_DOWN")
     return usd if usd > 0 else None
@@ -788,13 +823,21 @@ async def _open_kasera(reseller: Reseller, member_id: int, amount: Decimal, idr:
     if idr is not None:
         amount = idr_to_usd(reseller, idr)
         if amount is None:
-            raise PayError(f"one QRIS payment can be from Rp {Kasera.MIN_IDR} to Rp {Kasera.MAX_IDR}")
+            raise PayError(f"one QRIS payment can be from Rp {Kasera.MIN_IDR} to Rp {deposit_idr_max(reseller)}")
         idr = int(idr)
     if not kasera_fits(reseller, amount):
         low, high = kasera_limits(reseller)
         raise PayError(f"one QRIS payment can be from ${low} to ${high} at your rate")
     if idr is None:
         idr = int((amount * rate).to_integral_value(rounding="ROUND_UP"))
+    # The customer pays the fee: the QR asks for the top-up plus KaseraPay's fee and
+    # the top-up's dollars are what is added (`idr` below = what the QR asks for).
+    deposit_idr, fee_idr = idr, 0
+    if kasera_fee_customer(reseller):
+        idr = kasera_gross(deposit_idr)
+        fee_idr = idr - deposit_idr
+        if idr > Kasera.MAX_IDR:
+            raise PayError(f"one QRIS payment can be up to Rp {Kasera.MAX_IDR} with the fee")
     row = await repo.create_payment(reseller.id, member_id, KASERA, amount)
     ref = f"s{reseller.id}-p{row.id}"
     client = Kasera(key)
@@ -808,7 +851,8 @@ async def _open_kasera(reseller: Reseller, member_id: int, amount: Decimal, idr:
         await repo.close_payment(row.id, Payment.FAILED)
         raise PayError("KaseraPay did not answer") from exc
     await repo.attach_invoice(row.id, invoice_id, None, until, details=json.dumps(
-        {"qr": qr, "idr": idr, "rate": str(rate), "test": client.test}))
+        {"qr": qr, "idr": idr, "rate": str(rate), "test": client.test,
+         **({"deposit_idr": deposit_idr, "fee_idr": fee_idr} if fee_idr else {})}))
     return await repo.get_payment(row.id)
 
 
@@ -961,21 +1005,26 @@ async def check_more(payment: Payment, reseller: Reseller | None = None, bot=Non
     if not added:
         return zero
     log.warning("reseller %s: payment %s received more after it was credited: +%s", reseller.id, payment.id, added)
+    from app import currency
     from app.i18n import t
     from app.selling import send
-    from app.texts import esc, money
+    from app.texts import esc, money, usd
     bot = _bot(reseller.id, bot)
     member = await repo.get_member(payment.member_id)
     if bot is not None and member is not None:
         from app.texts import after_credit_kb
-        await send(bot, member.telegram_id, t(member.language or "en", "pay_received", amount=money(added),
-                                              balance=money(member.available)), after_credit_kb(member))
+        token = currency.set_for(reseller)
+        try:
+            note = t(member.language or "en", "pay_received", amount=money(added), balance=money(member.available))
+        finally:
+            currency.reset(token)
+        await send(bot, member.telegram_id, note, after_credit_kb(member))
         who = f"<code>{member.telegram_id}</code>" + (f" @{esc(member.username)}" if member.username else "")
         await send(bot, reseller.owner_id,
-                   f"💰 <b>More arrived on a payment:</b> +{money(added)} from {who} in "
+                   f"💰 <b>More arrived on a payment:</b> +{usd(added)} from {who} in "
                    f"{esc(details(payment).get('pay_currency') or 'crypto')}.{chr(10)}"
                    f"It was added to your NumberHub wallet and to their shop balance, now "
-                   f"<b>{money(member.available)}</b>.")
+                   f"<b>{usd(member.available)}</b>.")
     return added
 
 
@@ -1014,33 +1063,40 @@ def _bot(reseller_id: int, bot=None):
 
 
 async def _announce_paid(bot, reseller: Reseller, p: Payment) -> None:
+    from app import currency
     from app.i18n import t
     from app.selling import send
-    from app.texts import esc, money
+    from app.texts import esc, money, usd
     bot = _bot(reseller.id, bot)
     member = await repo.get_member(p.member_id)
     if bot is None or member is None:
         return
     from app.texts import after_credit_kb
-    await send(bot, member.telegram_id, t(member.language or "en", "pay_received", amount=money(p.credited),
-                                          balance=money(member.available)), after_credit_kb(member))
+    token = currency.set_for(reseller)
+    try:
+        note = t(member.language or "en", "pay_received", amount=money(p.credited), balance=money(member.available))
+    finally:
+        currency.reset(token)
+    await send(bot, member.telegram_id, note, after_credit_kb(member))
     who = f"<code>{member.telegram_id}</code>" + (f" @{esc(member.username)}" if member.username else "")
     if p.provider == NUMBERHUB:
         coin = esc(details(p).get("pay_currency") or "crypto")
         await send(bot, reseller.owner_id,
-                   f"💰 <b>Payment received:</b> +{money(p.credited)} from {who} in {coin}.\n"
+                   f"💰 <b>Payment received:</b> +{usd(p.credited)} from {who} in {coin}.\n"
                    f"The money was added to your NumberHub wallet, so your shop can sell with it; their "
-                   f"shop balance is now <b>{money(member.available)}</b>.")
+                   f"shop balance is now <b>{usd(member.available)}</b>.")
         return
+    fee = details(p).get("fee_idr")
     await send(bot, reseller.owner_id,
-               f"💰 <b>Payment received:</b> +{money(p.credited)} from {who} via {LABEL[p.provider]}.\n"
+               f"💰 <b>Payment received:</b> +{usd(p.credited)} from {who} via {LABEL[p.provider]}"
+               + (f" (the customer paid the fee, Rp {int(fee):,})".replace(",", ".") if fee else "") + ".\n"
                f"The money is in your {LABEL[p.provider]} balance; their shop balance is now "
-               f"<b>{money(member.available)}</b>.")
+               f"<b>{usd(member.available)}</b>.")
 
 
 async def _announce_test(bot, reseller: Reseller, p: Payment) -> None:
     from app.selling import send
-    from app.texts import money
+    from app.texts import usd as money
     bot = _bot(reseller.id, bot)
     member = await repo.get_member(p.member_id)
     if bot is None or member is None:
@@ -1055,7 +1111,7 @@ async def _announce_test(bot, reseller: Reseller, p: Payment) -> None:
 
 async def _announce_manual(bot, reseller: Reseller, p: Payment) -> None:
     from app.selling import send
-    from app.texts import money
+    from app.texts import usd as money
     bot = _bot(reseller.id, bot)
     member = await repo.get_member(p.member_id)
     if bot is None or member is None:

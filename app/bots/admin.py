@@ -14,13 +14,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app import payments, repo, selling
+from app import currency, payments, repo, selling
 from app.bots.callbacks import Adm, Dep, Nav
 from app.config import settings
 from app.i18n import t
 from app.models import Member, Reseller
 from app.numberhub import NumberHubError, dec
-from app.texts import esc, money
+from app.texts import esc, usd as money
 
 log = logging.getLogger(__name__)
 
@@ -440,15 +440,44 @@ def kasera_rate_screen(reseller: Reseller, note: str = ""):
                   "percent on top, for example to cover KaseraPay's fee.",
               "<b>✏️ Your own rate</b>: a fixed number of rupiah for one dollar, until you change it.",
               "", "<i>A QR already shown keeps the rate it was made with.</i>"]
+    # Who pays KaseraPay's fee, and the currency customers read prices in.
+    fee_on, mode = payments.kasera_fee_customer(reseller), currency.mode_of(reseller)
+    lines += ["", "<b>💸 KaseraPay's fee</b> (0.7% + Rp 250 a payment): " + (
+        "paid by your <b>customer</b>: it is added to the QR, and their top-up arrives in full." if fee_on else
+        "paid by <b>you</b>: it is taken from what arrives in your KaseraPay balance.")]
+    if rate is not None:
+        one = payments.usd_to_idr(reseller, Decimal("1"))
+        lines.append(f"A $1.00 top-up: the customer pays <b>{rp(payments.kasera_gross(one) if fee_on else one)}</b>"
+                     + (f" (Rp {one:,} + fee)".replace(",", ".") if fee_on else "") + ".")
+    lines += ["", "<b>💲 Prices your customers see</b>: " + PRICE_MODE[mode] + "."]
+    if mode != currency.USD and rate is None:
+        lines.append("<i>Until there is a rupiah rate, prices are shown in dollars.</i>")
+    elif mode != currency.USD:
+        lines.append(f"A $0.50 number is shown as <b>{_shown(Decimal('0.50'), mode, rate)}</b>. "
+                     "Balances and your NumberHub wallet stay in dollars; this only changes what customers read.")
     kb = InlineKeyboardBuilder()
     if not auto:
         kb.button(text="📈 Use today's rate", callback_data=Adm(a="kasera_auto"))
     else:
         kb.button(text="➕ Percent on top", callback_data=Adm(a="kasera_extra"))
     kb.button(text="✏️ Set my own rate", callback_data=Adm(a="kasera_own"))
+    kb.button(text="💸 I pay the fee" if fee_on else "💸 My customer pays the fee", callback_data=Adm(a="kasera_fee"))
+    for other in currency.MODES:
+        if other != mode:
+            kb.button(text=PRICE_BUTTON[other], callback_data=Adm(a="price_cur", arg=other))
     kb.button(text="⬅️ Payments", callback_data=Adm(a="deposits"))
     kb.adjust(1)
     return "\n".join(lines), kb.as_markup()
+
+
+PRICE_MODE = {currency.USD: "dollars", currency.IDR: "rupiah", currency.BOTH: "dollars with rupiah"}
+PRICE_BUTTON = {currency.USD: "💲 Show prices in dollars", currency.IDR: "💲 Show prices in rupiah",
+                currency.BOTH: "💲 Show dollars with rupiah"}
+
+
+def _shown(amount: Decimal, mode: str, rate) -> str:
+    rp_ = currency.rupiah_of(amount, rate)
+    return rp_ if mode == currency.IDR else f"${amount:.2f} ({rp_})"
 
 
 GATEWAY_HOWTO = {
@@ -476,8 +505,8 @@ GATEWAY_HOWTO = {
         "(<code>kp_test_…</code>) lets you try the whole flow first: test payments add no balance.\n"
         "3. Send the key here. Next you set how many rupiah one dollar costs in your shop.\n\n"
         "Customers then pay by QR from any Indonesian bank or wallet app, and the money goes to your "
-        "KaseraPay balance. KaseraPay takes its fee from you unless you switch \"buyer pays\" on in its "
-        "dashboard. One payment can be up to Rp 1.000.000.\n\n"
+        "KaseraPay balance. KaseraPay takes its fee (0.7% + Rp 250) from you; to have your customers pay it, "
+        "turn it on in 💱 Rupiah for $1 once connected. One payment can be up to Rp 1.000.000.\n\n"
         "<i>Your message is deleted at once and the key is stored encrypted. Send <code>-</code> to cancel.</i>"),
 }
 
@@ -769,6 +798,16 @@ def register(r: Router) -> None:
         elif a == "kasera_own" and payments.has_key(reseller, payments.KASERA):
             await state.set_state(AdminForm.kasera_rate)
             await show(c, KASERA_RATE_ASK, _cancel_kb())
+        elif a == "kasera_fee" and payments.has_key(reseller, payments.KASERA):
+            on = not payments.kasera_fee_customer(reseller)
+            await repo.update_reseller(reseller.id, kasera_fee_customer=1 if on else 0)
+            fresh = await repo.get_reseller(reseller.id)
+            await show(c, *kasera_rate_screen(fresh, "✅ Your customers now pay KaseraPay's fee: it is added to each QR."
+                                              if on else "✅ You pay KaseraPay's fee again."))
+        elif a == "price_cur" and callback_data.arg in currency.MODES and payments.has_key(reseller, payments.KASERA):
+            await repo.update_reseller(reseller.id, price_currency=callback_data.arg)
+            fresh = await repo.get_reseller(reseller.id)
+            await show(c, *kasera_rate_screen(fresh, f"✅ Customers now see prices in {PRICE_MODE[callback_data.arg]}."))
         elif a == "kasera_extra" and payments.has_key(reseller, payments.KASERA):
             await state.set_state(AdminForm.kasera_extra)
             await show(c, "➕ <b>Percent on top of today's rate</b>\n\nSend a number from 0 to 20, for example "
@@ -804,10 +843,14 @@ def register(r: Router) -> None:
         elif a == "dep_min":
             await state.set_state(AdminForm.dep_min)
             now = money(reseller.deposit_min) if reseller.deposit_min else "none"
+            # The QRIS floor as it is in this shop now: $0.30, or the gateway's Rp 5.000 at its rate.
+            qris = (payments.method_limits(reseller, payments.KASERA)
+                    if payments.KASERA in payments.connected(reseller) else None)
             await show(c, "📉 <b>Minimum deposit</b>\n\nSend the smallest amount a customer may send, for "
                           f"example <code>1</code> or <code>0.5</code>. Send <code>-</code> for no minimum of "
                           f"your own. Now: <b>{now}</b>.\n\nAutomatic payments have their own floor whatever you "
-                          "set: <b>$0.50</b> by QRIS and <b>$1.00</b> by crypto.", _cancel_kb())
+                          f"set: <b>{money(qris[0] if qris else payments.MIN_AMOUNT)}</b> by QRIS and "
+                          f"<b>{money(payments.CRYPTO_MIN)}</b> by crypto.", _cancel_kb())
         elif a == "pay_note":
             await state.set_state(AdminForm.pay_note)
             now = esc(reseller.pay_note) if getattr(reseller, "pay_note", None) else "none"
