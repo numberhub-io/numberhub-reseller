@@ -1600,7 +1600,8 @@ async def test_builtin_payments():
     await dp.feed_update(bot, tap(cust, button(session, "BEP20")))
     check("NumberHub refuses: the customer is told to try later, the owner is told why",
           "not available right now" in session.last_text()
-          and any("could not get a payment address" in x and "too many customers" in x for x in to(OWNER)))
+          and any("could not get a payment address" in x and "too many customers" in x
+                  and "within 3 hours" in x for x in to(OWNER)))
     await repo.update_reseller(r.id, status=Reseller.SUSPENDED)
     why = await refused(payments.open_link(await repo.get_reseller(r.id), mem.id, payments.NUMBERHUB, D("5"), "usdt_tron"))
     await repo.update_reseller(r.id, status=Reseller.ACTIVE)
