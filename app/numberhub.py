@@ -10,6 +10,7 @@ import asyncio
 import hmac
 import json
 import logging
+import time
 from decimal import Decimal
 from urllib.parse import quote
 
@@ -67,6 +68,39 @@ def dec(value) -> Decimal:
         return Decimal("0")
 
 
+class Pace:
+    """At most ``per_sec`` calls a second, after up to ``burst`` at once following a
+    quiet spell (a token bucket kept as the time the next call is due, so callers go
+    in the order they asked and no lock is needed). ``per_sec`` 0 = no pacing.
+
+    The API allows 10 requests a second per address, with a burst of 20, and every
+    shop on a platform shares one address. Unpaced, one round of deposit checks sent
+    40 requests in a second and about one call in two hundred was refused with 429."""
+
+    def __init__(self, per_sec: float, burst: int = 1):
+        self.per_sec = float(per_sec)
+        self.burst = max(1, int(burst))
+        self._due = 0.0
+
+    async def wait(self) -> float:
+        """Wait for this call's turn; returns the seconds waited."""
+        if self.per_sec <= 0:
+            return 0.0
+        step = 1.0 / self.per_sec
+        now = time.monotonic()
+        due = max(self._due, now)
+        self._due = due + step
+        delay = due - now - (self.burst - 1) * step
+        if delay > 0:
+            await asyncio.sleep(delay)
+            return delay
+        return 0.0
+
+
+# One for the whole process: every shop's client shares the platform's address.
+API_PACE = Pace(settings.numberhub_api_per_sec, settings.numberhub_api_burst)
+
+
 class NumberHub:
     def __init__(self, api_key: str, base: str | None = None, http: httpx.AsyncClient | None = None):
         self._key = api_key
@@ -87,6 +121,7 @@ class NumberHub:
         hdrs = {"Authorization": f"Bearer {self._key}", "Accept": "application/json", **(headers or {})}
         if content is not None:
             hdrs["Content-Type"] = "application/json"
+        await API_PACE.wait()
         try:
             r = await self._http.request(method, self._base + path, params=params, content=content, headers=hdrs)
         except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as exc:

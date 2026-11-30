@@ -16,6 +16,14 @@ class Settings(BaseSettings):
     numberhub_api: str = "https://api.numberhub.io/v1"
     numberhub_site: str = "https://numberhub.io"
     numberhub_bot: str = "TheNumberHubBot"
+    # Every shop on one platform calls the API from the same address, and the API
+    # allows 10 requests a second per address (with a short burst of 20); past that
+    # it answers 429. Calls are paced below that for the whole process; deposit checks,
+    # which run in batches, get a smaller share so a customer's purchase never waits
+    # behind them. 0 = no pacing.
+    numberhub_api_per_sec: float = 8.0
+    numberhub_api_burst: int = 16
+    payment_checks_per_sec: float = 4.0
     default_markup_pct: Decimal = Decimal("30")
     max_markup_pct: Decimal = Decimal("300")
     sync_interval_sec: float = 5.0

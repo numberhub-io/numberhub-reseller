@@ -334,6 +334,8 @@ Every setting is an environment variable, or a line in `.env`.
 | `DB_URL` | `sqlite+aiosqlite:///./reseller.db` | Database. SQLite is the tested choice |
 | `NUMBERHUB_API` | `https://api.numberhub.io/v1` | NumberHub API base URL |
 | `NUMBERHUB_SITE` | `https://numberhub.io` | Shown to resellers in the builder's instructions |
+| `NUMBERHUB_API_PER_SEC` / `NUMBERHUB_API_BURST` | `8` / `16` | Calls to the NumberHub API a second, for the whole process, after a burst. The API allows 10 a second per address with a burst of 20, and every shop on a platform shares one address. `0` = no pacing |
+| `PAYMENT_CHECKS_PER_SEC` | `4` | How many deposit checks start a second. They run in batches, so they are kept under the overall pace and a customer's purchase never waits behind them. `0` = no pacing |
 | `DEFAULT_MARKUP_PCT` | `30` | The commission the builder marks as recommended (⭐) when a shop is created |
 | `MAX_MARKUP_PCT` | `300` | Highest commission a reseller may set |
 | `SYNC_INTERVAL_SEC` | `5` | How often open orders are synced with NumberHub |

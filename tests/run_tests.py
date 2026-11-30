@@ -24,6 +24,10 @@ from cryptography.fernet import Fernet  # noqa: E402
 
 os.environ["SECRET_KEY"] = Fernet.generate_key().decode()
 os.environ["ADMIN_IDS"] = "1"
+# The fake API answers at once and the suite makes thousands of calls: no pacing here.
+# test_api_pace checks the pacing itself.
+os.environ["NUMBERHUB_API_PER_SEC"] = "0"
+os.environ["PAYMENT_CHECKS_PER_SEC"] = "0"
 os.chdir(_tmp.name)  # no stray .env from the developer's checkout
 
 from aiogram import Dispatcher  # noqa: E402
@@ -5621,6 +5625,71 @@ async def test_rupiah_prices_and_qris_fee():
     runtime._bots.pop(r.id, None)
 
 
+async def test_api_pace():
+    """Every shop on a platform calls the API from one address, and the API allows 10
+    requests a second per address (burst 20). Unpaced, a round of deposit checks sent
+    40 requests in one second and some were refused with 429, which delayed credits."""
+    print("API calls are paced under the per-address limit")
+    import time as _time
+    from types import SimpleNamespace
+    from app import numberhub, payments
+    from app.config import Settings
+    from app.numberhub import Pace
+
+    p = Pace(50, 5)
+    t0 = _time.monotonic()
+    waits = await asyncio.gather(*(p.wait() for _ in range(15)))
+    took = _time.monotonic() - t0
+    check("5 go at once, then 50 a second: 15 calls take about 0.2 s",
+          sum(1 for w in waits if w == 0) == 5 and 0.17 <= took < 0.6, f"{took:.3f}s")
+    check("pacing 0 never waits", await Pace(0, 1).wait() == 0.0)
+    p, starts = Pace(40, 4), []
+
+    async def go():
+        await p.wait()
+        starts.append(_time.monotonic())
+    await asyncio.gather(*(go() for _ in range(40)))
+    worst = max(sum(1 for s in starts if a <= s < a + 0.25) for a in starts)
+    check("no quarter second holds more than the burst plus a quarter second of the rate (4 + 10)",
+          worst <= 15, worst)
+    f = Settings.model_fields
+    check("the defaults stay under the API's 10 a second with a burst of 20, checks below that",
+          0 < f["numberhub_api_per_sec"].default < 10 and f["numberhub_api_burst"].default < 20
+          and 0 < f["payment_checks_per_sec"].default < f["numberhub_api_per_sec"].default)
+
+    class Count:
+        def __init__(self):
+            self.n = 0
+
+        async def wait(self):
+            self.n += 1
+            return 0.0
+    saved_api, saved_check = numberhub.API_PACE, payments.CHECK_PACE
+    saved_rows, saved_fn = repo.pending_payments, payments.check
+    numberhub.API_PACE, payments.CHECK_PACE = Count(), Count()
+    try:
+        client = FakeNumberHub().client()
+        await client.balance()
+        await client.services()
+        check("every call of the client goes through the shared pace", numberhub.API_PACE.n == 2,
+              numberhub.API_PACE.n)
+        seen = []
+
+        async def rows():
+            return [SimpleNamespace(id=i, reseller_id=0) for i in range(7)]
+
+        async def one_check(pay, reseller=None, bot=None):
+            seen.append(pay.id)
+            return "pending"
+        repo.pending_payments, payments.check = rows, one_check
+        await payments.poll_all()
+        check("a round of deposit checks waits its own, smaller pace once per link",
+              payments.CHECK_PACE.n == 7 and sorted(seen) == list(range(7)), payments.CHECK_PACE.n)
+    finally:
+        numberhub.API_PACE, payments.CHECK_PACE = saved_api, saved_check
+        repo.pending_payments, payments.check = saved_rows, saved_fn
+
+
 async def main():
     await init_db()
     test_prices()
@@ -5632,7 +5701,7 @@ async def main():
                test_review_defects_2026_11_25, test_commission_per_product, test_first_payment_path,
                test_every_mailbox, test_ux_review_batch,
                test_back_to_the_purchase,
-               test_cards_render, test_rupiah_prices_and_qris_fee):
+               test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

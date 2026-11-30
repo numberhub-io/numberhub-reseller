@@ -32,7 +32,7 @@ import httpx
 from app import crypto, repo
 from app.config import settings
 from app.models import Payment, Reseller
-from app.numberhub import NumberHubError, TransportError, dec
+from app.numberhub import NumberHubError, Pace, TransportError, dec
 
 log = logging.getLogger(__name__)
 
@@ -1126,6 +1126,12 @@ async def _announce_manual(bot, reseller: Reseller, p: Payment) -> None:
                "with ⚙️ Admin panel → ➕ Add balance.")
 
 
+# Checks run in batches (every open link of every shop): at most this many start a
+# second, so they use part of the platform's API allowance and a customer's purchase
+# or code check never queues behind a batch (app.numberhub.API_PACE paces everything).
+CHECK_PACE = Pace(settings.payment_checks_per_sec, 1)
+
+
 async def poll_all(parallel: int = 6) -> int:
     """Every open link, a few at a time. Returns how many were credited."""
     rows = await repo.pending_payments()
@@ -1136,6 +1142,7 @@ async def poll_all(parallel: int = 6) -> int:
     async def one(p: Payment):
         nonlocal credited
         async with gate:
+            await CHECK_PACE.wait()
             if p.reseller_id not in shops:
                 shops[p.reseller_id] = await repo.get_reseller(p.reseller_id)
             try:
