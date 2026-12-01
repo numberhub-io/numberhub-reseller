@@ -82,6 +82,17 @@ class Pace:
         self.burst = max(1, int(burst))
         self._due = 0.0
 
+    def earliest(self, now: float) -> float:
+        """The first moment from `now` on at which this pace allows a call."""
+        if self.per_sec <= 0:
+            return now
+        return max(now, self._due - (self.burst - 1) / self.per_sec)
+
+    def book(self, at: float) -> None:
+        """A call goes out at `at` (never before `earliest`)."""
+        if self.per_sec > 0:
+            self._due = max(self._due, at) + 1.0 / self.per_sec
+
     async def wait(self) -> float:
         """Wait for this call's turn; returns the seconds waited."""
         if self.per_sec <= 0:
@@ -95,6 +106,27 @@ class Pace:
             await asyncio.sleep(delay)
             return delay
         return 0.0
+
+
+async def paced(*paces) -> float:
+    """Wait until EVERY one of `paces` allows a call, and take that moment in all of
+    them at once; returns the seconds waited.
+
+    A call to the API answers to two limits, its key's and its address's, and each is
+    counted when the call ARRIVES. Waiting for one and then for the other let calls
+    that had passed the key's pace bunch up behind a busy address and leave it faster
+    than the key allows. Here nothing is taken until both allow it, so each limit
+    holds at the moment the call is sent, and a call that waits holds no place in the
+    other pace meanwhile."""
+    start = time.monotonic()
+    while True:
+        now = time.monotonic()
+        at = max([now] + [p.earliest(now) for p in paces])
+        if at <= now:
+            for p in paces:
+                p.book(now)
+            return now - start
+        await asyncio.sleep(at - now)
 
 
 # One for the whole process: every shop's client shares the platform's address.
@@ -125,8 +157,7 @@ class NumberHub:
         hdrs = {"Authorization": f"Bearer {self._key}", "Accept": "application/json", **(headers or {})}
         if content is not None:
             hdrs["Content-Type"] = "application/json"
-        await self._pace.wait()
-        await API_PACE.wait()
+        await paced(self._pace, API_PACE)
         try:
             r = await self._http.request(method, self._base + path, params=params, content=content, headers=hdrs)
         except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as exc:

@@ -20,7 +20,8 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app import currency, payments, repo, selling
 from app.bots import errors
-from app.bots.callbacks import AZ, Adm, Buy, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, Pay, Px, Rn, Svc, SvcPage
+from app.bots.callbacks import (AZ, Adm, Buy, BuyOp, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, Pay, Px, Rn, Svc,
+                                SvcPage)
 from app.catalog_ui import ANY_OTHER, LETTERS, POPULAR, by_letter, icon, letter_counts, more_popular, nice_name
 from app.i18n import LANGS, resolve, t
 from app.models import Member, Order, Reseller
@@ -271,7 +272,7 @@ async def _prompt_expired(event) -> None:
 # The buttons of an app's country list and of what it leads to: its pages, a country
 # (the price to confirm), the purchase (one that fails comes back to the list; one that
 # succeeds leaves it, see `buy`), the page-number button. Anything else leaves the list.
-_LIST_BUTTONS = ("s:", "c:", "b:", "x:")
+_LIST_BUTTONS = ("s:", "c:", "b:", "bo:", "cr:", "x:")
 
 
 async def _leave_list(event, state: FSMContext | None) -> None:
@@ -506,12 +507,14 @@ def _country_label(r: dict, rate: int | None = None) -> str:
 
 
 def listed_countries(reseller: Reseller, rows: list[dict]) -> list[dict]:
-    """The countries a shop lists for an app. With "hide countries with no number right
-    now" on, only those that have one, unless none has: then all, so the list is never
-    empty for an app that only needs a moment."""
-    if getattr(reseller, "hide_empty", None):
-        return [r for r in rows if r.get("in_stock")] or rows
-    return rows
+    """The countries a shop lists for an app: those that have a number right now.
+    The ones that have none are left out unless the owner lists them, because an order
+    that starts with no number ends with a code about one time in fifty (and a typed
+    name still finds them). When no country has a number, all are listed, so the list
+    is never empty for an app that only needs a moment."""
+    if getattr(reseller, "hide_empty", None) == 0:
+        return rows
+    return [r for r in rows if r.get("in_stock")] or rows
 
 
 async def countries_screen(reseller: Reseller, lang: str, code: str, page: int = 0):
@@ -576,18 +579,20 @@ async def confirm_screen(reseller: Reseller, member: Member, lang: str, code: st
         text += t(lang, "confirm_queued")
     if note:
         text = f"{note}\n\n{text}"
+    ops = selling.offered_carriers(reseller, row)
+    mine = selling.chosen_carrier(member.id, code, str(cc)) if ops else None
+    if mine and mine not in ops:
+        selling.choose_carrier(member.id, code, str(cc), None)
+        mine = None
+    # Where a carrier is shown, the purchase button carries the one shown.
     short = _buy_row(kb, reseller, member, lang, price, t(lang, "btn_confirm", price=money(price)),
-                     Buy(code=code, cc=str(cc), cents=int(price * 100)))
+                     BuyOp(code=code, cc=str(cc), cents=int(price * 100), op=mine or "-") if ops
+                     else Buy(code=code, cc=str(cc), cents=int(price * 100)))
     if short:
         text += "\n\n" + short
     sizes = [1]
-    ops = selling.offered_carriers(reseller, row)
     if ops:
         # The carrier this customer chose for this app here, on the button that changes it.
-        mine = selling.chosen_carrier(member.id, code, str(cc))
-        if mine and mine not in ops:
-            selling.choose_carrier(member.id, code, str(cc), None)
-            mine = None
         kb.button(text=t(lang, "carrier_line", carrier=carrier_name(mine) if mine else t(lang, "carrier_any")),
                   callback_data=Car(code=code, cc=str(cc)))
         sizes.append(1)
@@ -1293,12 +1298,16 @@ def build_router(reseller_id: int) -> Router:
             await c.answer(t(lang, "err_busy"), show_alert=True)
 
     @r.callback_query(Buy.filter())
-    async def buy(c: CallbackQuery, callback_data: Buy, reseller: Reseller, member: Member, lang: str,
+    @r.callback_query(BuyOp.filter())
+    async def buy(c: CallbackQuery, callback_data: Buy | BuyOp, reseller: Reseller, member: Member, lang: str,
                   state: FSMContext):
         await c.answer(t(lang, "buying"))
         shown = Decimal(callback_data.cents) / 100
+        # The carrier the tapped button's own screen showed ("-" or none = any carrier).
+        carrier = getattr(callback_data, "op", "-")
         try:
-            order = await selling.buy(reseller, member, callback_data.code, callback_data.cc, shown)
+            order = await selling.buy(reseller, member, callback_data.code, callback_data.cc, shown,
+                                      None if carrier == "-" else carrier)
         except SellError as exc:
             if exc.reason == "duplicate":
                 return                  # a double tap: the first tap is buying and shows the card

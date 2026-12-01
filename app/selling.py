@@ -409,7 +409,9 @@ BUYING_GIVE_UP_SEC = 20 * 3600       # NumberHub keeps a key 24 h: never replay 
 
 
 async def buy(reseller: Reseller, member: Member, service: str, country: str,
-              shown_price: Decimal | None = None) -> Order:
+              shown_price: Decimal | None = None, carrier: str | None = None) -> Order:
+    """`carrier`: the one named on the button the customer tapped (None = any). What is
+    remembered of their choice only fills the price screen in; it never decides a purchase."""
     if reseller.status != Reseller.ACTIVE:
         raise SellError("paused")
     if member.is_blocked:
@@ -418,7 +420,7 @@ async def buy(reseller: Reseller, member: Member, service: str, country: str,
         raise SellError("duplicate")
     _members_buying.add(member.id)
     try:
-        return await _buy(reseller, member, service, str(country), shown_price)
+        return await _buy(reseller, member, service, str(country), shown_price, carrier or None)
     finally:
         _members_buying.discard(member.id)
 
@@ -453,6 +455,9 @@ def remembered_route(member_id: int) -> tuple[str, str, str, str] | None:
 
 
 # ── the carrier of a number ──
+# A carrier's name as the API takes it on a purchase. A name that does not fit could not
+# be bought, nor carried on a button.
+_CARRIER_NAME = re.compile(r"[a-z0-9][a-z0-9_.+-]{0,31}")
 CARRIER_SEC = 6 * 3600          # a customer's choice for an app in a country is kept this long
 CARRIER_STOCK_TTL = 60
 _carrier: dict[tuple[int, str, str], tuple[float, str]] = {}
@@ -464,7 +469,7 @@ def offered_carriers(reseller: Reseller, row: dict | None) -> list[str]:
     list, when the owner offers the choice and there is more than one."""
     if not getattr(reseller, "carrier_on", None) or not row:
         return []
-    ops = [x for x in (row.get("operators") or []) if isinstance(x, str) and 0 < len(x) <= 32]
+    ops = [x for x in (row.get("operators") or []) if isinstance(x, str) and _CARRIER_NAME.fullmatch(x)]
     return ops if len(ops) > 1 else []
 
 
@@ -535,7 +540,7 @@ async def _tell_owner_cycler(reseller: Reseller, member: Member, no_code: int, g
 
 
 async def _buy(reseller: Reseller, member: Member, service: str, country: str,
-               shown_price: Decimal | None) -> Order:
+               shown_price: Decimal | None, carrier: str | None = None) -> Order:
     no_code, got = await repo.number_outcomes(member.id, 24)
     if cycling(no_code, got):
         asyncio.ensure_future(_tell_owner_cycler(reseller, member, no_code, got))
@@ -565,14 +570,12 @@ async def _buy(reseller: Reseller, member: Member, service: str, country: str,
         raise SellError("price_changed", price)
     from app.catalog_ui import nice_name
     svc_name = nice_name(service, service_name(await services(reseller), service))
-    # The carrier this customer chose for this app here, while the shop offers the
-    # choice and the country still lists it. One that is gone is forgotten and said.
-    carrier = chosen_carrier(member.id, service, country)
+    # The carrier named on the button that was tapped is bought only while the shop
+    # offers the choice and the country still lists it. Otherwise nothing is held: it
+    # is forgotten and the customer is told.
     if carrier and carrier not in offered_carriers(reseller, row):
         choose_carrier(member.id, service, country, None)
-        if getattr(reseller, "carrier_on", None):
-            raise SellError("carrier_gone")
-        carrier = None
+        raise SellError("carrier_gone")
     values = dict(reseller_id=reseller.id, member_id=member.id, service=service, service_name=svc_name,
                   country=country, country_name=row.get("name"), country_iso=(row.get("flag") or None),
                   member_price=price, markup_pct_at_buy=reseller.markup_pct, ceiling_at_buy=row["ceiling"],

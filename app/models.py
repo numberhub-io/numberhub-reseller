@@ -78,8 +78,9 @@ class Reseller(Base):
     kasera_fee_customer: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # The country list (Admin → 🗂 Country list). show_rate 1 = how often an app's
     # numbers in a country got their code is shown on the country's button and on the
-    # price screen (None/0 = not shown). hide_empty 1 = countries with no number right
-    # now are left out of the list (None/0 = listed with ⏳).
+    # price screen (None/0 = not shown). hide_empty: countries with no number right now
+    # are left out of the list, unless it is 0 (the owner lists them, with ⏳). An order
+    # that starts with no number ends with a code about one time in fifty.
     show_rate: Mapped[int | None] = mapped_column(Integer, nullable=True)
     hide_empty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # 1 = in a country with more than one carrier the customer may choose the carrier

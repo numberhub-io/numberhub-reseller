@@ -183,7 +183,7 @@ async def dashboard(reseller: Reseller):
 def list_screen(reseller: Reseller):
     """Admin → 🗂 Country list: what customers see when they choose a country."""
     rate = bool(getattr(reseller, "show_rate", None))
-    hide = bool(getattr(reseller, "hide_empty", None))
+    hide = getattr(reseller, "hide_empty", None) != 0
     car = bool(getattr(reseller, "carrier_on", None))
     text = "\n".join([
         "🗂 <b>Country list</b>",
@@ -195,9 +195,9 @@ def list_screen(reseller: Reseller):
         "button and on the price screen. A country with too few numbers sold to know shows none.",
         "",
         f"⏳ Countries with no number right now: <b>{'hidden' if hide else 'listed'}</b>",
-        "Listed, they carry ⏳ and a customer can still order: the bot keeps looking and nothing is charged "
-        "meanwhile. Hidden, the list holds only the countries that have a number now; a customer who types "
-        "a country's name still finds it.",
+        "Hidden, the list holds only the countries that have a number now; a customer who types a "
+        "country's name still finds it. Listed, they carry ⏳ and a customer can order: the bot keeps "
+        "looking and nothing is charged meanwhile, but such an order rarely ends with a code.",
         "",
         f"📶 Carrier choice: <b>{'offered' if car else 'not offered'}</b>",
         "Offered, a customer can choose the carrier of their number in a country that has more than one "
@@ -207,7 +207,7 @@ def list_screen(reseller: Reseller):
     kb = InlineKeyboardBuilder()
     kb.button(text="📈 Hide the success %" if rate else "📈 Show the success %",
               callback_data=Adm(a="list", arg="rate0" if rate else "rate1"))
-    kb.button(text="⏳ List them again" if hide else "⏳ Hide countries with no number",
+    kb.button(text="⏳ List countries with no number too" if hide else "⏳ Hide countries with no number",
               callback_data=Adm(a="list", arg="empty0" if hide else "empty1"))
     kb.button(text="📶 Stop offering the carrier choice" if car else "📶 Offer the carrier choice",
               callback_data=Adm(a="list", arg="car0" if car else "car1"))

@@ -38,6 +38,15 @@ class Buy(CallbackData, prefix="b"):
     cents: int                 # the price on the button the member tapped
 
 
+class BuyOp(CallbackData, prefix="bo"):
+    """The purchase button of a price screen that shows a carrier: it carries the
+    carrier the screen showed, so what is bought is what was read."""
+    code: str
+    cc: str
+    cents: int
+    op: str = "-"              # "-" = any carrier; else the carrier's name
+
+
 class Ord(CallbackData, prefix="o"):
     a: str                     # view | cancel | qr (an eSIM's QR code again)
     id: int
