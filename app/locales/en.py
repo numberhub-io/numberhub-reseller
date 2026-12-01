@@ -29,6 +29,11 @@ T = {
     "cty_empty": "😕 No numbers for this service right now. Please try again later.",
     "cty_legend": "⏳ = no number free right now, we keep looking for you",
     "cty_rate_legend": "% = how often a number here got its code (last 30 days)",
+    "carrier_line": "📶 Carrier: {carrier}",
+    "carrier_any": "any",
+    "carrier_title": "📶 <b>{service}</b> · {flag} {country}\n\nChoose the carrier of your number. “Any carrier” finds a number fastest; a named carrier can take longer.",
+    "btn_carrier_any": "Any carrier (fastest)",
+    "err_carrier": "😕 That carrier cannot be chosen right now. Please pick another one, or any carrier.",
     # confirm
     "confirm": "📱 <b>{service}</b> · {flag} {country}\n\n💵 Price: <b>{price}</b>{rate}\n✅ You are charged only if the code arrives.\n❌ No code = automatic refund.\n\n💰 Your balance: {available}",
     "confirm_rate": "\n📈 Delivery rate: {rate}%",

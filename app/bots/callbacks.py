@@ -25,6 +25,13 @@ class Cty(CallbackData, prefix="c"):
     cc: str
 
 
+class Car(CallbackData, prefix="cr"):
+    """The carrier of a number, for one app in one country."""
+    code: str
+    cc: str
+    op: str = ""               # "" = show the carriers; "-" = any carrier; else the carrier's name
+
+
 class Buy(CallbackData, prefix="b"):
     code: str
     cc: str

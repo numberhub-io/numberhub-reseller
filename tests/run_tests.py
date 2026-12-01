@@ -5803,6 +5803,184 @@ async def test_country_list_switches():
     runtime._bots.pop(other.id, None)
 
 
+async def test_carrier_choice():
+    """2026-12-01: a shop owner asked to let customers choose the carrier (Telkomsel,
+    XL, Indosat in Indonesia). In that shop's own numbers one carrier delivered a code
+    six times as often as another. The owner offers the choice; it is off until then."""
+    print("the carrier of a number")
+    from app.bots.callbacks import Adm, Buy, Car, Cty
+    from app.bots.reseller import build_router
+    from app.numberhub import NumberHub
+    from app.texts import carrier_name
+    own = 5391
+    api = FakeNumberHub()
+    indo = next(x for x in api.countries["wa"] if x["country"] == "6")
+    indo["operators"] = ["telkomsel", "indosat", "xl_axiata", "axis"]
+    api.carrier_stock[("wa", "6")] = ["telkomsel", "indosat", "xl_axiata"]
+    r = await make_reseller(api, owner=own, bot_id=91201)
+    session = FakeSession(bot_id=91201)
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+    cust = 99601
+    m = await member(r, cust, "5.00")
+    labels = lambda: [b.text for row in (session.last_markup().inline_keyboard if session.last_markup() else [])  # noqa: E731
+                      for b in row]
+    old_bytes = b'{"country":"6","max_price":"0.25","service":"wa"}'
+    check("a purchase with no carrier named sends the bytes it always sent",
+          NumberHub.buy_body("wa", "6", D("0.25")) == old_bytes and NumberHub.buy_body("wa", "6", D("0.25"), None) == old_bytes
+          and NumberHub.buy_body("wa", "6", D("0.25"), "telkomsel")
+          == b'{"country":"6","max_price":"0.25","operator":"telkomsel","service":"wa"}')
+    check("carrier names read as names", carrier_name("xl_axiata") == "XL Axiata" and carrier_name("telkomsel") == "Telkomsel"
+          and carrier_name("at_t") == "AT T" and carrier_name("") == "" and carrier_name(None) == "")
+
+    # ── not offered until the owner says so ──
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("until the owner offers it, the price screen has no carrier button", not any("Carrier" in x for x in labels()),
+          str(labels()))
+    selling.choose_carrier(m.id, "wa", "6", "telkomsel")           # a choice left over from before it was switched off
+    o = await selling.buy(r, m, "wa", "6", None)
+    check("...and no carrier is ever sent, whatever was remembered",
+          "operator" not in api.number_bodies[-1] and o.carrier is None and selling.chosen_carrier(m.id, "wa", "6") is None)
+    await selling.cancel(r, await repo.get_member(m.id), o.id)
+
+    # ── the owner offers it ──
+    await dp.feed_update(bot, tap(own, Adm(a="list").pack()))
+    check("the Country list screen has the third choice",
+          "Carrier choice: <b>not offered</b>" in session.last_text()
+          and button(session, "Offer the carrier choice") == Adm(a="list", arg="car1").pack())
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="car1").pack()))
+    r = await repo.get_reseller(r.id)
+    check("one tap offers it", r.carrier_on == 1 and "Carrier choice: <b>offered</b>" in session.last_text()
+          and button(session, "Stop offering the carrier choice") is not None)
+
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="187").pack()))
+    check("a country with no carriers to name has no carrier button", not any("Carrier" in x for x in labels()), str(labels()))
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("a country with several has it, and it says any carrier",
+          button(session, "📶 Carrier: any") == Car(code="wa", cc="6").pack(), str(labels()))
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6").pack()))
+    got = labels()
+    check("the carrier screen: any carrier first and ticked, then each carrier by name",
+          got[0] == "✅ Any carrier (fastest)" and got[1:5] == ["Telkomsel", "Indosat", "XL Axiata", "Axis ⏳"], str(got))
+    check("a carrier with no number right now carries the hourglass, and the screen says what it means",
+          "⏳ =" in session.last_text() and "a named carrier can take longer" in session.last_text(),
+          session.last_text()[-150:])
+    check("Back returns to the price screen", button(session, "Back") == Cty(code="wa", cc="6").pack())
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6", op="telkomsel").pack()))
+    check("a tap chooses it: back on the price screen, the button names it",
+          button(session, "📶 Carrier: Telkomsel") == Car(code="wa", cc="6").pack()
+          and selling.chosen_carrier(m.id, "wa", "6") == "telkomsel", str(labels()))
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6").pack()))
+    check("opened again, the chosen one is ticked and any carrier is not",
+          labels()[0] == "Any carrier (fastest)" and "✅ Telkomsel" in labels(), str(labels()))
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6", op="vodafone").pack()))
+    check("a carrier the country does not list cannot be chosen",
+          selling.chosen_carrier(m.id, "wa", "6") == "telkomsel")
+
+    # ── buying with it ──
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    await dp.feed_update(bot, tap(cust, Buy(code="wa", cc="6", cents=33).pack()))
+    mine = (await repo.member_orders(m.id, 1))[0]
+    check("the purchase names the carrier, the order keeps it and the card shows it",
+          api.number_bodies[-1].get("operator") == "telkomsel" and mine.carrier == "telkomsel"
+          and mine.status == "waiting" and "📶 Carrier: Telkomsel" in session.last_text(), session.last_text()[:160])
+    check("the wallet's order is on that carrier", api.orders[mine.nh_id]["operator"] == "telkomsel")
+    await selling.cancel(r, await repo.get_member(m.id), mine.id)
+    again = await selling.buy(r, await repo.get_member(m.id), "wa", "6", None)
+    check("the choice holds for the next number of that app there",
+          again.carrier == "telkomsel" and api.number_bodies[-1].get("operator") == "telkomsel")
+    await selling.cancel(r, await repo.get_member(m.id), again.id)
+    usa = await selling.buy(r, await repo.get_member(m.id), "wa", "187", None)
+    check("...and for no other country", usa.carrier is None and "operator" not in api.number_bodies[-1])
+    await selling.cancel(r, await repo.get_member(m.id), usa.id)
+    other = await member(r, 99602, "5.00")
+    theirs = await selling.buy(r, other, "wa", "6", None)
+    check("...and for no other customer", theirs.carrier is None and "operator" not in api.number_bodies[-1])
+    await selling.cancel(r, await repo.get_member(other.id), theirs.id)
+
+    # ── a lost reply: the replay sends the same bytes ──
+    api.lose_replies = 3
+    try:
+        await selling.buy(r, await repo.get_member(m.id), "wa", "6", None)
+        lost = ""
+    except SellError as e:
+        lost = e.reason
+    stuck = [x for x in await repo.member_orders(m.id, 5) if x.status == Order.BUYING]
+    n_orders = len(api.orders)
+    check("three lost replies with a carrier named: 'processing', the hold and the carrier are kept",
+          lost == "processing" and len(stuck) == 1 and stuck[0].carrier == "telkomsel")
+    selling.choose_carrier(m.id, "wa", "6", "indosat")             # the customer changes their mind meanwhile
+    orig = repo.stale_buying
+    repo.stale_buying = lambda older_than_sec=60: orig(older_than_sec=0)
+    try:
+        await selling.recover_buying()
+    finally:
+        repo.stale_buying = orig
+    rec = await repo.get_order(stuck[0].id)
+    check("recovery asks again with the order's own carrier: the ONE number bought is linked, no second one",
+          rec.status == "waiting" and rec.nh_id in api.orders and len(api.orders) == n_orders
+          and api.orders[rec.nh_id]["operator"] == "telkomsel", f"{rec.status} {len(api.orders)} {n_orders}")
+    await selling.cancel(r, await repo.get_member(m.id), rec.id)
+
+    # ── the carrier is gone ──
+    selling.choose_carrier(m.id, "wa", "6", "axis")
+    indo["operators"] = ["telkomsel", "indosat"]
+    selling.invalidate_prices(r.id)
+    before, n_bodies = (await repo.get_member(m.id)).held, len(api.number_bodies)
+    await dp.feed_update(bot, tap(cust, Buy(code="wa", cc="6", cents=33).pack()))
+    check("a carrier the country no longer lists: nothing is asked or held, the customer is told and is back on the price screen with any carrier",
+          len(api.number_bodies) == n_bodies and (await repo.get_member(m.id)).held == before
+          and "cannot be chosen right now" in session.last_text() and button(session, "📶 Carrier: any") is not None
+          and selling.chosen_carrier(m.id, "wa", "6") is None, session.last_text()[:120])
+    selling.choose_carrier(m.id, "wa", "6", "telkomsel")
+    api.fail_next_buy = "bad_operator"
+    try:
+        await selling.buy(r, await repo.get_member(m.id), "wa", "6", None)
+        said = ""
+    except SellError as e:
+        said = e.reason
+    check("the wallet refuses the carrier: the hold comes back and the choice is forgotten",
+          said == "carrier_gone" and (await repo.get_member(m.id)).held == before
+          and selling.chosen_carrier(m.id, "wa", "6") is None, said)
+
+    # ── stock cannot be read: no carrier is marked ──
+    indo["operators"] = ["telkomsel", "indosat", "xl_axiata", "axis"]
+    selling.invalidate_prices(r.id)
+    selling._carrier_stock.clear()
+    real = selling.carriers_in_stock
+
+    async def unreadable(*_a):
+        return None
+    selling.carriers_in_stock = unreadable
+    try:
+        await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6").pack()))
+        check("when the carriers' stock cannot be read, all are listed and none is marked",
+              labels()[1:5] == ["Telkomsel", "Indosat", "XL Axiata", "Axis"] and "⏳" not in session.last_text(), str(labels()))
+    finally:
+        selling.carriers_in_stock = real
+
+    # ── switched off again ──
+    selling.choose_carrier(m.id, "wa", "6", "telkomsel")
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="car0").pack()))
+    r = await repo.get_reseller(r.id)
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("the owner stops offering it: the button is gone", r.carrier_on == 0 and not any("Carrier" in x for x in labels()))
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6").pack()))
+    check("...an old carrier button opens the price screen, not a list", not any("Telkomsel" in x for x in labels())
+          and "Price" in session.last_text(), str(labels()))
+    last = await selling.buy(r, await repo.get_member(m.id), "wa", "6", None)
+    check("...and numbers come from any carrier again", last.carrier is None and "operator" not in api.number_bodies[-1])
+    await selling.cancel(r, await repo.get_member(m.id), last.id)
+
+    keys = ("carrier_line", "carrier_any", "carrier_title", "btn_carrier_any", "err_carrier")
+    missing = [(lang, k) for lang in LANGS for k in keys if k not in _table(lang)]
+    same = [(lang, k) for lang in LANGS if lang != "en" for k in keys if _table(lang).get(k) == _table("en")[k]]
+    check("the carrier texts exist in all 14 languages, translated", not missing and not same, f"{missing[:3]} {same[:3]}")
+    runtime._bots.pop(r.id, None)
+
+
 async def main():
     await init_db()
     test_prices()
@@ -5815,7 +5993,7 @@ async def main():
                test_every_mailbox, test_ux_review_batch,
                test_back_to_the_purchase,
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
-               test_country_list_switches):
+               test_country_list_switches, test_carrier_choice):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

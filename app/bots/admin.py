@@ -184,6 +184,7 @@ def list_screen(reseller: Reseller):
     """Admin → 🗂 Country list: what customers see when they choose a country."""
     rate = bool(getattr(reseller, "show_rate", None))
     hide = bool(getattr(reseller, "hide_empty", None))
+    car = bool(getattr(reseller, "carrier_on", None))
     text = "\n".join([
         "🗂 <b>Country list</b>",
         "",
@@ -197,12 +198,19 @@ def list_screen(reseller: Reseller):
         "Listed, they carry ⏳ and a customer can still order: the bot keeps looking and nothing is charged "
         "meanwhile. Hidden, the list holds only the countries that have a number now; a customer who types "
         "a country's name still finds it.",
+        "",
+        f"📶 Carrier choice: <b>{'offered' if car else 'not offered'}</b>",
+        "Offered, a customer can choose the carrier of their number in a country that has more than one "
+        "(Telkomsel or Indosat in Indonesia, for example). A named carrier can take longer to find than "
+        "any carrier, and the bot says so.",
     ])
     kb = InlineKeyboardBuilder()
     kb.button(text="📈 Hide the success %" if rate else "📈 Show the success %",
               callback_data=Adm(a="list", arg="rate0" if rate else "rate1"))
     kb.button(text="⏳ List them again" if hide else "⏳ Hide countries with no number",
               callback_data=Adm(a="list", arg="empty0" if hide else "empty1"))
+    kb.button(text="📶 Stop offering the carrier choice" if car else "📶 Offer the carrier choice",
+              callback_data=Adm(a="list", arg="car0" if car else "car1"))
     kb.button(text="⬅️ Admin panel", callback_data=Adm(a="home"))
     kb.adjust(1)
     return text, kb.as_markup()
@@ -750,7 +758,8 @@ def register(r: Router) -> None:
             await show(c, *await stats_screen(reseller))
         elif a == "list":
             change = {"rate1": {"show_rate": 1}, "rate0": {"show_rate": 0},
-                      "empty1": {"hide_empty": 1}, "empty0": {"hide_empty": 0}}.get(callback_data.arg)
+                      "empty1": {"hide_empty": 1}, "empty0": {"hide_empty": 0},
+                      "car1": {"carrier_on": 1}, "car0": {"carrier_on": 0}}.get(callback_data.arg)
             if change:
                 await repo.update_reseller(reseller.id, **change)
                 reseller = await repo.get_reseller(reseller.id)

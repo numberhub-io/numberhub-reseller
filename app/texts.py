@@ -36,6 +36,12 @@ def esc(x) -> str:
     return html.escape(str(x or ""), quote=False)
 
 
+def carrier_name(carrier: str | None) -> str:
+    """A carrier's name as a customer reads it: "xl_axiata" is "XL Axiata"."""
+    words = re.split(r"[_\s]+", str(carrier or "").strip())
+    return " ".join(w.upper() if len(w) <= 2 else w[:1].upper() + w[1:] for w in words if w)
+
+
 def phone_fmt(phone: str | None) -> str:
     p = str(phone or "").strip()
     return ("+" + p.lstrip("+")) if p else "—"
@@ -92,6 +98,8 @@ def order_card(member: Member, order: Order) -> tuple[str, InlineKeyboardMarkup]
                    country=esc(order.country_name or order.country))]
         if order.phone:
             lines.append(t(lang, "card_number", phone=esc(phone_fmt(order.phone))))
+        if getattr(order, "carrier", None):
+            lines.append(t(lang, "carrier_line", carrier=esc(carrier_name(order.carrier))))
     lines.append("")
     st = order.status
     if st not in ("buying", "pending", "waiting", "completed", "canceled", "expired", "failed"):

@@ -167,15 +167,25 @@ class NumberHub:
     async def countries(self, service: str) -> list[dict]:
         return (await self._req("GET", "/countries", params={"service": service})).get("countries", [])
 
+    async def operators(self, country: str, service: str) -> list[str]:
+        """The carriers that have a number for this app in this country right now."""
+        got = (await self._req("GET", f"/countries/{quote(str(country), safe='')}/operators",
+                               params={"service": service})).get("operators")
+        return [x for x in got if isinstance(x, str)] if isinstance(got, list) else []
+
     # ── numbers ──────────────────────────────────────────────────────────────
     @staticmethod
-    def buy_body(service: str, country: str, max_price: Decimal) -> bytes:
+    def buy_body(service: str, country: str, max_price: Decimal, operator: str | None = None) -> bytes:
         """The exact bytes NumberHub hashes for the Idempotency-Key. Serialised
-        here, not by httpx, so a replay (even after an upgrade) is identical."""
-        return json.dumps({"service": service, "country": str(country), "max_price": f"{max_price:.2f}"},
-                          separators=(",", ":"), sort_keys=True).encode()
+        here, not by httpx, so a replay (even after an upgrade) is identical.
+        A purchase with no carrier named has the bytes it always had."""
+        body = {"service": service, "country": str(country), "max_price": f"{max_price:.2f}"}
+        if operator:
+            body["operator"] = operator
+        return json.dumps(body, separators=(",", ":"), sort_keys=True).encode()
 
-    async def buy(self, service: str, country: str, max_price: Decimal, idempotency_key: str) -> dict:
+    async def buy(self, service: str, country: str, max_price: Decimal, idempotency_key: str,
+                  operator: str | None = None) -> dict:
         """Buy a number. The Idempotency-Key makes a retry after a lost reply
         return the same order instead of buying a second one.
 
@@ -184,7 +194,8 @@ class NumberHub:
         and the last answer proves nothing (429, auth, the idempotency gate, a
         timeout), raises TransportError: the outcome is unknown, and the caller
         keeps the hold and lets recovery ask again with the same key."""
-        return await self._purchase("/numbers", self.buy_body(service, country, max_price), idempotency_key, "number")
+        return await self._purchase("/numbers", self.buy_body(service, country, max_price, operator),
+                                    idempotency_key, "number")
 
     async def _purchase(self, path: str, body: bytes, idempotency_key: str, field: str) -> dict:
         """One purchase, asked up to three times with the same key and the same bytes.

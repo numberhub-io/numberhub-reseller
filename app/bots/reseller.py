@@ -20,13 +20,13 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app import currency, payments, repo, selling
 from app.bots import errors
-from app.bots.callbacks import AZ, Adm, Buy, Cty, Em, Es, Lang, Nav, Noop, Ord, Pay, Px, Rn, Svc, SvcPage
+from app.bots.callbacks import AZ, Adm, Buy, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, Pay, Px, Rn, Svc, SvcPage
 from app.catalog_ui import ANY_OTHER, LETTERS, POPULAR, by_letter, icon, letter_counts, more_popular, nice_name
 from app.i18n import LANGS, resolve, t
 from app.models import Member, Order, Reseller
 from app.selling import SellError
-from app.texts import (after_credit_kb, days_label, esc, esim_card, money, order_card, proxy_card, rent_period,
-                       rent_service_label, usd)
+from app.texts import (after_credit_kb, carrier_name, days_label, esc, esim_card, money, order_card, proxy_card,
+                       rent_period, rent_service_label, usd)
 
 log = logging.getLogger(__name__)
 AZ_PAGE = 30
@@ -581,10 +581,48 @@ async def confirm_screen(reseller: Reseller, member: Member, lang: str, code: st
     if short:
         text += "\n\n" + short
     sizes = [1]
+    ops = selling.offered_carriers(reseller, row)
+    if ops:
+        # The carrier this customer chose for this app here, on the button that changes it.
+        mine = selling.chosen_carrier(member.id, code, str(cc))
+        if mine and mine not in ops:
+            selling.choose_carrier(member.id, code, str(cc), None)
+            mine = None
+        kb.button(text=t(lang, "carrier_line", carrier=carrier_name(mine) if mine else t(lang, "carrier_any")),
+                  callback_data=Car(code=code, cc=str(cc)))
+        sizes.append(1)
     kb.button(text=t(lang, "btn_back"), callback_data=Svc(code=code, page=back_page))
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     sizes.append(2)
     kb.adjust(*sizes)
+    return text, kb.as_markup()
+
+
+async def carrier_screen(reseller: Reseller, member: Member, lang: str, code: str, cc: str):
+    """The carriers of one country for one app. None when there is no choice to make."""
+    rows = await selling.countries(reseller, code)
+    row = next((r for r in rows if str(r["country"]) == str(cc)), None)
+    ops = selling.offered_carriers(reseller, row)
+    if not ops:
+        return None
+    stocked = await selling.carriers_in_stock(reseller, code, str(cc))
+    mine = selling.chosen_carrier(member.id, code, str(cc))
+    if mine not in ops:
+        mine = None
+    kb = InlineKeyboardBuilder()
+    kb.button(text=("" if mine else "✅ ") + t(lang, "btn_carrier_any"), callback_data=Car(code=code, cc=str(cc), op="-"))
+    waits = False
+    for op in ops:
+        empty = stocked is not None and op not in stocked
+        waits = waits or empty
+        kb.button(text=("✅ " if op == mine else "") + carrier_name(op) + (" ⏳" if empty else ""),
+                  callback_data=Car(code=code, cc=str(cc), op=op))
+    kb.button(text=t(lang, "btn_back"), callback_data=Cty(code=code, cc=str(cc)))
+    kb.adjust(1, *([2] * (len(ops) // 2)), *([1] if len(ops) % 2 else []), 1)
+    text = t(lang, "carrier_title", service=esc(await display_name(reseller, code)), flag=row["emoji"],
+             country=esc(row.get("name") or cc))
+    if waits:
+        text += f"\n\n<i>{t(lang, 'cty_legend')}</i>"
     return text, kb.as_markup()
 
 
@@ -1100,7 +1138,8 @@ def error_text(exc: SellError, reseller: Reseller, member: Member, lang: str) ->
                  id=member.telegram_id, support=support_label(reseller, lang))
     key = {"paused": "err_paused", "sold_out": "err_sold_out", "too_many_open": "err_too_many",
            "busy": "err_busy", "processing": "err_processing", "blocked": "blocked",
-           "email_limit": "err_email_limit", "number_limit": "err_number_limit"}.get(exc.reason, "err_failed")
+           "email_limit": "err_email_limit", "number_limit": "err_number_limit",
+           "carrier_gone": "err_carrier"}.get(exc.reason, "err_failed")
     if exc.reason == "rent_limit":
         return t(lang, "err_rent_limit", n=selling.RENT_MAX_ACTIVE)
     if exc.reason == "esim_limit":
@@ -1232,6 +1271,27 @@ def build_router(reseller_id: int) -> Router:
         except SellError:
             await c.answer(t(lang, "err_busy"), show_alert=True)
 
+    @r.callback_query(Car.filter())
+    async def car(c: CallbackQuery, callback_data: Car, reseller: Reseller, member: Member, lang: str,
+                  state: FSMContext):
+        code, cc, op = callback_data.code, callback_data.cc, callback_data.op
+        try:
+            if op:
+                rows = await selling.countries(reseller, code)
+                row = next((x for x in rows if str(x["country"]) == str(cc)), None)
+                if op == "-" or op in selling.offered_carriers(reseller, row):
+                    selling.choose_carrier(member.id, code, cc, None if op == "-" else op)
+            screen = None if op else await carrier_screen(reseller, member, lang, code, cc)
+            if screen is None:
+                # A choice was made, or there is none to make: the price screen, with it.
+                data = await state.get_data()
+                page = int(data.get("cpage") or 0) if data.get("svc") == code else 0
+                screen = await confirm_screen(reseller, member, lang, code, cc, back_page=page)
+            await _show(c, *screen)
+            await c.answer()
+        except SellError:
+            await c.answer(t(lang, "err_busy"), show_alert=True)
+
     @r.callback_query(Buy.filter())
     async def buy(c: CallbackQuery, callback_data: Buy, reseller: Reseller, member: Member, lang: str,
                   state: FSMContext):
@@ -1243,8 +1303,9 @@ def build_router(reseller_id: int) -> Router:
             if exc.reason == "duplicate":
                 return                  # a double tap: the first tap is buying and shows the card
             fresh = await repo.get_member(member.id) or member
-            if exc.reason == "price_changed":
-                note = t(lang, "err_price_changed", price=money(exc.price))
+            if exc.reason in ("price_changed", "carrier_gone"):
+                note = (t(lang, "err_price_changed", price=money(exc.price)) if exc.reason == "price_changed"
+                        else t(lang, "err_carrier"))
                 try:
                     await _show(c, *await confirm_screen(reseller, fresh, lang, callback_data.code,
                                                          callback_data.cc, note))
