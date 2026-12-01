@@ -28,6 +28,7 @@ os.environ["ADMIN_IDS"] = "1"
 # test_api_pace checks the pacing itself.
 os.environ["NUMBERHUB_API_PER_SEC"] = "0"
 os.environ["PAYMENT_CHECKS_PER_SEC"] = "0"
+os.environ["NUMBERHUB_KEY_PER_SEC"] = "0"
 os.chdir(_tmp.name)  # no stray .env from the developer's checkout
 
 from aiogram import Dispatcher  # noqa: E402
@@ -5656,6 +5657,15 @@ async def test_api_pace():
     check("the defaults stay under the API's 10 a second with a burst of 20, checks below that",
           0 < f["numberhub_api_per_sec"].default < 10 and f["numberhub_api_burst"].default < 20
           and 0 < f["payment_checks_per_sec"].default < f["numberhub_api_per_sec"].default)
+    # Each key has a limit of its own: 60 calls in any 10 seconds.
+    check("a key's own pace stays under its limit of 60 calls in any 10 seconds",
+          0 < f["numberhub_key_per_sec"].default
+          and f["numberhub_key_burst"].default + 10 * f["numberhub_key_per_sec"].default < 60,
+          f["numberhub_key_burst"].default + 10 * f["numberhub_key_per_sec"].default)
+    p, starts = Pace(10 * f["numberhub_key_per_sec"].default, f["numberhub_key_burst"].default), []
+    await asyncio.gather(*(go() for _ in range(80)))
+    worst = max(sum(1 for s in starts if a <= s < a + 1.0) for a in starts)
+    check("the key's pace run at ten times its speed: no second holds 60 calls", worst < 60, worst)
 
     class Count:
         def __init__(self):
@@ -5673,6 +5683,13 @@ async def test_api_pace():
         await client.services()
         check("every call of the client goes through the shared pace", numberhub.API_PACE.n == 2,
               numberhub.API_PACE.n)
+        mine = client._pace = Count()
+        await client.balance()
+        await client.services()
+        other = FakeNumberHub().client()
+        check("...and through the pace of its own key, which no other shop's client shares",
+              mine.n == 2 and numberhub.API_PACE.n == 4 and isinstance(other._pace, Pace)
+              and other._pace is not FakeNumberHub().client()._pace, mine.n)
         seen = []
 
         async def rows():
@@ -5690,6 +5707,102 @@ async def test_api_pace():
         repo.pending_payments, payments.check = saved_rows, saved_fn
 
 
+async def test_country_list_switches():
+    """2026-12-01: the owner of the busiest shop asked for the success % his customers
+    see on the website, and for the countries marked with an hourglass to go. Both are
+    the owner's choice (Admin, Country list) and stay as they were until chosen."""
+    print("the country list: success % and countries with no number")
+    from app.bots.callbacks import Adm, Cty, Svc
+    from app.bots.reseller import build_router, listed_countries, shown_rate
+    own = 5291
+    api = FakeNumberHub()
+    r = await make_reseller(api, owner=own, bot_id=91101)
+    session = FakeSession(bot_id=91101)
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+    cust = 99501
+    await member(r, cust, "5.00")
+    labels = lambda: [b.text for row in (session.last_markup().inline_keyboard if session.last_markup() else [])  # noqa: E731
+                      for b in row]
+
+    await dp.feed_update(bot, tap(cust, Svc(code="wa").pack()))
+    got = labels()
+    check("until the owner chooses: no % on any country, and the one with no number carries its mark",
+          not any("%" in x for x in got) and any("Russia" in x and x.endswith("⏳") for x in got)
+          and "⏳ =" in session.last_text() and "% =" not in session.last_text(), str(got[:3]))
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="187").pack()))
+    check("...and no rate on the price screen", "Delivery rate" not in session.last_text(), session.last_text()[:90])
+
+    await dp.feed_update(bot, msg(own, "/admin"))
+    check("the Admin panel has the Country list button", button(session, "Country list") == Adm(a="list").pack())
+    await dp.feed_update(bot, tap(own, Adm(a="list").pack()))
+    check("its screen says how the list is now, with a button for each choice",
+          "Success %: <b>not shown</b>" in session.last_text() and "right now: <b>listed</b>" in session.last_text()
+          and button(session, "Show the success %") == Adm(a="list", arg="rate1").pack()
+          and button(session, "Hide countries with no number") == Adm(a="list", arg="empty1").pack(),
+          session.last_text()[:120])
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="rate1").pack()))
+    on = await repo.get_reseller(r.id)
+    check("one tap shows the success %", on.show_rate == 1 and not on.hide_empty
+          and "Success %: <b>shown</b>" in session.last_text() and button(session, "Hide the success %") is not None)
+
+    await dp.feed_update(bot, tap(cust, Svc(code="wa").pack()))
+    got = labels()
+    check("a country with a known rate carries it after its price",
+          any("USA" in x and x.endswith("· 62%") for x in got), str(got[:3]))
+    check("a country with too few numbers sold to know shows none",
+          any("Indonesia" in x and "%" not in x for x in got), str(got[:3]))
+    check("a country with no number keeps its mark, after its %",
+          any("Russia" in x and x.endswith("· 5% ⏳") for x in got), str(got[:3]))
+    check("one line under the list says what the % is, next to the hourglass line",
+          "% =" in session.last_text() and "⏳ =" in session.last_text(), session.last_text()[-160:])
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="187").pack()))
+    check("the price screen names the rate", "Delivery rate: 62%" in session.last_text(), session.last_text()[:120])
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("...and says nothing where it is not known", "Delivery rate" not in session.last_text())
+    check("a rate that is not a number from 0 to 100 is never shown",
+          all(shown_rate(on, {"rate": v}) is None for v in (None, True, "62", -1, 101, float("nan")))
+          and shown_rate(on, {"rate": 0}) == 0 and shown_rate(on, {"rate": 61.9}) == 61)
+
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="empty1").pack()))
+    hid = await repo.get_reseller(r.id)
+    check("the second choice is kept next to the first", hid.hide_empty == 1 and hid.show_rate == 1
+          and "right now: <b>hidden</b>" in session.last_text() and button(session, "List them again") is not None)
+    await dp.feed_update(bot, tap(cust, Svc(code="wa").pack()))
+    got = labels()
+    check("hidden: the country with no number is not listed, and no hourglass is left on the screen",
+          not any("Russia" in x for x in got) and not any("⏳" in x for x in got)
+          and "⏳" not in session.last_text() and "2 countries" in session.last_text(), session.last_text()[:80])
+    await dp.feed_update(bot, msg(cust, "russia"))
+    check("a customer who types its name still finds it", any("Russia" in x for x in labels()), str(labels()[:2]))
+    empty = [dict(x, in_stock=False) for x in api.countries["wa"]]
+    check("an app with no number anywhere right now still lists its countries (never an empty list)",
+          len(listed_countries(hid, empty)) == 3 and len(listed_countries(hid, api.countries["wa"])) == 2
+          and len(listed_countries(on, api.countries["wa"])) == 3)
+
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="rate0").pack()))
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="empty0").pack()))
+    back = await repo.get_reseller(r.id)
+    await dp.feed_update(bot, tap(cust, Svc(code="wa").pack()))
+    got = labels()
+    check("both can be switched back, and the list is as it was",
+          back.show_rate == 0 and back.hide_empty == 0 and not any("%" in x for x in got)
+          and any("Russia" in x and x.endswith("⏳") for x in got), str(got[:3]))
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="anything").pack()))
+    check("an unknown choice changes nothing", (await repo.get_reseller(r.id)).show_rate == 0
+          and "Country list" in session.last_text())
+    other = await make_reseller(FakeNumberHub(), owner=5292, bot_id=91102)
+    check("another shop is untouched", not other.show_rate and not other.hide_empty)
+    from app.i18n import LANGS as _langs, _table as _tab
+    same = [code for code in _langs if code != "en" and _tab(code)["cty_rate_legend"] == _tab("en")["cty_rate_legend"]]
+    check("the new line exists in all 14 languages, translated",
+          all("cty_rate_legend" in _tab(code) for code in _langs) and not same, str(same))
+    runtime._bots.pop(r.id, None)
+    runtime._bots.pop(other.id, None)
+
+
 async def main():
     await init_db()
     test_prices()
@@ -5701,7 +5814,8 @@ async def main():
                test_review_defects_2026_11_25, test_commission_per_product, test_first_payment_path,
                test_every_mailbox, test_ux_review_batch,
                test_back_to_the_purchase,
-               test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace):
+               test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
+               test_country_list_switches):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

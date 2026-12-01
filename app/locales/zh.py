@@ -24,6 +24,7 @@ T = {
     "cty_title": "<b>{service}</b> — {n} 个国家\n\n🌍 送达率最高的排在前面。\n🔎 也可以直接输入国家名称。",
     "cty_empty": "😕 该服务暂时没有号码。请稍后再试。",
     "cty_legend": "⏳ = 暂无空闲号码，我们会继续为您寻找",
+    "cty_rate_legend": "% = 该国家号码收到验证码的比例（近 30 天）",
     "confirm": "📱 <b>{service}</b> · {flag} {country}\n\n💵 价格：<b>{price}</b>{rate}\n✅ 只有收到验证码才扣费。\n❌ 没有验证码 = 自动退款。\n\n💰 您的余额：{available}",
     "confirm_rate": "\n📈 送达率：{rate}%",
     "confirm_queued": "\n\n⏳ 暂无空闲号码——我们会继续为您寻找。",

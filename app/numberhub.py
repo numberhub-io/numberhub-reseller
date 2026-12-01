@@ -107,6 +107,10 @@ class NumberHub:
         self._base = (base or settings.numberhub_api).rstrip("/")
         self._http = http or httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10))
         self._own_http = http is None
+        # This key's own limit (60 calls in any 10 seconds), next to the address's.
+        # A round of deposit checks on a shop with many open deposits, with its order
+        # reads and its customers' taps beside it, went over it a few times a day.
+        self._pace = Pace(settings.numberhub_key_per_sec, settings.numberhub_key_burst)
 
     async def close(self) -> None:
         if self._own_http:
@@ -121,6 +125,7 @@ class NumberHub:
         hdrs = {"Authorization": f"Bearer {self._key}", "Accept": "application/json", **(headers or {})}
         if content is not None:
             hdrs["Content-Type"] = "application/json"
+        await self._pace.wait()
         await API_PACE.wait()
         try:
             r = await self._http.request(method, self._base + path, params=params, content=content, headers=hdrs)

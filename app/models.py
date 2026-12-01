@@ -76,6 +76,12 @@ class Reseller(Base):
     # 1 = the customer pays KaseraPay's QRIS fee: the QR asks for the top-up plus the
     # fee, and the top-up is what is added (payments.kasera_gross). None/0 = the owner.
     kasera_fee_customer: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The country list (Admin → 🗂 Country list). show_rate 1 = how often an app's
+    # numbers in a country got their code is shown on the country's button and on the
+    # price screen (None/0 = not shown). hide_empty 1 = countries with no number right
+    # now are left out of the list (None/0 = listed with ⏳).
+    show_rate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hide_empty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # What customers read prices in: "usd" (None = the default), "idr" or "both", at
     # the QRIS rate above (app/currency.py). Balances stay in dollars.
     price_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)

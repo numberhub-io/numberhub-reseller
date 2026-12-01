@@ -61,6 +61,8 @@ _ADDED_COLUMNS = (
     ("orders", "refund_until", "DATETIME"),
     ("resellers", "kasera_fee_customer", "INTEGER"),
     ("resellers", "price_currency", "VARCHAR(8)"),
+    ("resellers", "show_rate", "INTEGER"),
+    ("resellers", "hide_empty", "INTEGER"),
 )
 # Run once, right after its column is added: what each customer paid in and still
 # holds, as it was estimated until then (the smaller of the balance and everything

@@ -24,6 +24,7 @@ T = {
     "cty_title": "<b>{service}</b> — {n} quốc gia\n\n🌍 Giao mã tốt nhất ở trên cùng.\n🔎 Hoặc gõ tên quốc gia.",
     "cty_empty": "😕 Hiện chưa có số cho dịch vụ này. Vui lòng thử lại sau.",
     "cty_legend": "⏳ = hiện chưa có số trống, chúng tôi sẽ tiếp tục tìm cho bạn",
+    "cty_rate_legend": "% = tỉ lệ số ở đây nhận được mã (30 ngày gần đây)",
     "confirm": "📱 <b>{service}</b> · {flag} {country}\n\n💵 Giá: <b>{price}</b>{rate}\n✅ Chỉ trừ tiền khi mã về.\n❌ Không có mã = tự động hoàn tiền.\n\n💰 Số dư của bạn: {available}",
     "confirm_rate": "\n📈 Tỷ lệ nhận mã: {rate}%",
     "confirm_queued": "\n\n⏳ Hiện chưa có số trống — chúng tôi sẽ tiếp tục tìm cho bạn.",

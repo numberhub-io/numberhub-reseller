@@ -24,6 +24,7 @@ T = {
     "cty_title": "<b>{service}</b> — {n} ülke\n\n🌍 En iyi teslimat en üstte.\n🔎 Ya da bir ülke adı yazın.",
     "cty_empty": "😕 Bu servis için şu an numara yok. Daha sonra tekrar deneyin.",
     "cty_legend": "⏳ = şu an boş numara yok, sizin için aramaya devam ediyoruz",
+    "cty_rate_legend": "% = buradaki numaraların kodu alma oranı (son 30 gün)",
     "confirm": "📱 <b>{service}</b> · {flag} {country}\n\n💵 Fiyat: <b>{price}</b>{rate}\n✅ Yalnızca kod gelirse ücret alınır.\n❌ Kod yok = otomatik iade.\n\n💰 Bakiyeniz: {available}",
     "confirm_rate": "\n📈 Teslimat oranı: %{rate}",
     "confirm_queued": "\n\n⏳ Şu an boş numara yok — sizin için aramaya devam edeceğiz.",

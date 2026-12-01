@@ -484,15 +484,38 @@ async def az_screen(reseller: Reseller, lang: str, letter: str = "", page: int =
     return t(lang, "az_letter", letter=letter, n=len(rows)), kb.as_markup()
 
 
-def _country_label(r: dict) -> str:
+def shown_rate(reseller: Reseller, r: dict) -> int | None:
+    """The success % a shop shows for a country: how often a number for this app there
+    got its code in the last 30 days. None when the owner has not switched it on, or
+    when too few numbers were sold there to know."""
+    if not getattr(reseller, "show_rate", None):
+        return None
+    rate = r.get("rate")
+    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 100:
+        return None
+    return int(rate)
+
+
+def _country_label(r: dict, rate: int | None = None) -> str:
     label = f"{r['emoji']} {r.get('name') or r['country']} · {money(r['member_price'])}"
+    if rate is not None:
+        label += f" · {rate}%"
     if not r.get("in_stock"):
         label += " ⏳"
     return label[:60]
 
 
+def listed_countries(reseller: Reseller, rows: list[dict]) -> list[dict]:
+    """The countries a shop lists for an app. With "hide countries with no number right
+    now" on, only those that have one, unless none has: then all, so the list is never
+    empty for an app that only needs a moment."""
+    if getattr(reseller, "hide_empty", None):
+        return [r for r in rows if r.get("in_stock")] or rows
+    return rows
+
+
 async def countries_screen(reseller: Reseller, lang: str, code: str, page: int = 0):
-    rows = await selling.countries(reseller, code)
+    rows = listed_countries(reseller, await selling.countries(reseller, code))
     name = await display_name(reseller, code)
     kb = InlineKeyboardBuilder()
     if not rows:
@@ -504,7 +527,7 @@ async def countries_screen(reseller: Reseller, lang: str, code: str, page: int =
     page = max(0, min(page, pages - 1))
     chunk = rows[page * CTY_PAGE:(page + 1) * CTY_PAGE]
     for r in chunk:
-        kb.button(text=_country_label(r), callback_data=Cty(code=code, cc=str(r["country"])))
+        kb.button(text=_country_label(r, shown_rate(reseller, r)), callback_data=Cty(code=code, cc=str(r["country"])))
     nav = 0
     if pages > 1:
         if page > 0:
@@ -523,6 +546,8 @@ async def countries_screen(reseller: Reseller, lang: str, code: str, page: int =
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     kb.adjust(*([1] * len(chunk)), *([nav] if nav else []), *([1] if find else []), 2)
     text = t(lang, "cty_title", service=esc(name), n=len(rows))
+    if any(shown_rate(reseller, r) is not None for r in chunk):
+        text += f"\n<i>{t(lang, 'cty_rate_legend')}</i>"
     if any(not r.get("in_stock") for r in chunk):
         text += f"\n<i>{t(lang, 'cty_legend')}</i>"
     return text, kb.as_markup()
@@ -543,8 +568,10 @@ async def confirm_screen(reseller: Reseller, member: Member, lang: str, code: st
     if member.available < price:
         # Not enough for it: after a top-up one tap brings the customer back here.
         selling.remember_route(member.id, code, str(cc), name, row["emoji"])
+    rate = shown_rate(reseller, row)
     text = t(lang, "confirm", service=esc(name), flag=row["emoji"], country=esc(row.get("name") or cc),
-             price=money(price), rate="", available=money(member.available))
+             price=money(price), rate=t(lang, "confirm_rate", rate=rate) if rate is not None else "",
+             available=money(member.available))
     if not row.get("in_stock"):
         text += t(lang, "confirm_queued")
     if note:
@@ -2041,7 +2068,8 @@ def build_router(reseller_id: int) -> Router:
             if hits:
                 kb = InlineKeyboardBuilder()
                 for row in hits[:CTY_PAGE]:
-                    kb.button(text=_country_label(row), callback_data=Cty(code=svc_code, cc=str(row["country"])))
+                    kb.button(text=_country_label(row, shown_rate(reseller, row)),
+                              callback_data=Cty(code=svc_code, cc=str(row["country"])))
                 kb.button(text=t(lang, "btn_back"), callback_data=Svc(code=svc_code, page=0))
                 kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
                 kb.adjust(*([1] * min(len(hits), CTY_PAGE)), 2)

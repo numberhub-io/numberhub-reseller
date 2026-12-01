@@ -24,6 +24,7 @@ T = {
     "cty_title": "<b>{service}</b> — {n} negara\n\n🌍 Pengiriman terbaik di atas.\n🔎 Atau ketik nama negara.",
     "cty_empty": "😕 Belum ada nomor untuk layanan ini. Coba lagi nanti.",
     "cty_legend": "⏳ = belum ada nomor kosong, kami terus mencarikannya",
+    "cty_rate_legend": "% = seberapa sering nomor di sini menerima kodenya (30 hari terakhir)",
     "confirm": "📱 <b>{service}</b> · {flag} {country}\n\n💵 Harga: <b>{price}</b>{rate}\n✅ Hanya ditagih jika kode masuk.\n❌ Tanpa kode = dana kembali otomatis.\n\n💰 Saldo Anda: {available}",
     "confirm_rate": "\n📈 Tingkat pengiriman: {rate}%",
     "confirm_queued": "\n\n⏳ Belum ada nomor kosong — kami akan terus mencarikannya.",

@@ -24,6 +24,7 @@ T = {
     "cty_title": "<b>{service}</b> — {n} países\n\n🌍 Melhor entrega primeiro.\n🔎 Ou digite o nome de um país.",
     "cty_empty": "😕 Sem números para este serviço agora. Tente mais tarde.",
     "cty_legend": "⏳ = nenhum número livre agora, continuamos procurando para você",
+    "cty_rate_legend": "% = com que frequência um número daqui recebeu o código (últimos 30 dias)",
     "confirm": "📱 <b>{service}</b> · {flag} {country}\n\n💵 Preço: <b>{price}</b>{rate}\n✅ Você só é cobrado se o código chegar.\n❌ Sem código = reembolso automático.\n\n💰 Seu saldo: {available}",
     "confirm_rate": "\n📈 Taxa de entrega: {rate}%",
     "confirm_queued": "\n\n⏳ Nenhum número livre agora — vamos continuar procurando para você.",
