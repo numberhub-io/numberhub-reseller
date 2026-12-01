@@ -110,6 +110,7 @@ Open your own shop bot and send `/admin`, or tap ⚙️ Admin panel in the menu 
 | 💲 Commission | Your commission, and a commission of its own for email codes, proxy data, rented numbers and eSIM. It applies to new purchases only |
 | 💳 Payments | Built-in USDT payments (one switch, nothing to set up), automatic crypto top-ups with your own OxaPay or @CryptoBot, and manual deposits customers ask for in the bot (all below). Also a minimum, the recent payments, and the deposits that wait for you |
 | 🏷 Custom prices | Your own price for one app, or for one app in one country: a fixed price (`0.35`) or its own commission (`10%`). Also a profit cap: the most you earn on one number |
+| 🗂 Country list | Three choices for the list your customers pick a country from. **Success %**: how often a number for that app and country got its code in the last 30 days, shown on the country's button and on the price screen (a country with too few numbers sold to know shows none). **Countries with no number right now**: hidden (a typed country name still finds them), or listed with ⏳ (a customer can order, the bot keeps looking and nothing is charged meanwhile, but such an order rarely ends with a code). They are hidden until you list them. **Carrier choice**: in a country with more than one carrier a customer can choose the carrier of their number (Telkomsel or Indosat in Indonesia, for example); the choice is kept for that app and country, and a carrier with no number right now is marked ⏳. The success % and the carrier choice are off until you choose |
 | 📝 Welcome text | Replaces the greeting on the menu |
 | 🆘 Support contact | A `@username` or an `https://` link. Customers see it on their balance screen |
 | 🚫 Block / unblock | A blocked customer cannot use the bot |
@@ -335,6 +336,7 @@ Every setting is an environment variable, or a line in `.env`.
 | `NUMBERHUB_API` | `https://api.numberhub.io/v1` | NumberHub API base URL |
 | `NUMBERHUB_SITE` | `https://numberhub.io` | Shown to resellers in the builder's instructions |
 | `NUMBERHUB_API_PER_SEC` / `NUMBERHUB_API_BURST` | `8` / `16` | Calls to the NumberHub API a second, for the whole process, after a burst. The API allows 10 a second per address with a burst of 20, and every shop on a platform shares one address. `0` = no pacing |
+| `NUMBERHUB_KEY_PER_SEC` / `NUMBERHUB_KEY_BURST` | `5` / `6` | Calls a second for one shop's API key, after a burst. Each key is allowed 60 calls in any 10 seconds; this keeps a busy shop at 56 or fewer. `0` = no pacing |
 | `PAYMENT_CHECKS_PER_SEC` | `4` | How many deposit checks start a second. They run in batches, so they are kept under the overall pace and a customer's purchase never waits behind them. `0` = no pacing |
 | `DEFAULT_MARKUP_PCT` | `30` | The commission the builder marks as recommended (⭐) when a shop is created |
 | `MAX_MARKUP_PCT` | `300` | Highest commission a reseller may set |

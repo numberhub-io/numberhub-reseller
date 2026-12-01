@@ -47,6 +47,8 @@ class FakeNumberHub:
                          {"code": "ig", "name": "Instagram"}]
         # knobs
         self.fail_next_buy: str | None = None       # an error code for the next POST /numbers
+        self.carrier_stock: dict[tuple[str, str], list[str]] = {}   # (app, country) -> carriers with a number now
+        self.number_bodies: list[dict] = []          # every POST /numbers body the purchase handler saw
         self.lose_replies = 0                        # POSTs that act, then "time out"
         self.cancel_lock = 0                         # seconds_remaining for DELETE
         self.why_no_code: dict[int, dict] = {}       # nh_id -> the why_no_code a number carries
@@ -132,7 +134,8 @@ class FakeNumberHub:
     def _scope(self, method: str, path: str) -> str:
         if path == "/balance":
             return "wallet:read"
-        if (path in ("/services", "/countries") or path.startswith("/email/") or path.startswith("/proxy/")
+        if (path in ("/services", "/countries") or path.startswith("/countries/") or path.startswith("/email/")
+                or path.startswith("/proxy/")
                 or path.startswith("/rent/") or path.startswith("/esim/")):
             return "catalog:read"
         if path.startswith("/topups"):
@@ -278,6 +281,11 @@ class FakeNumberHub:
         if request.method == "GET" and path == "/countries":
             svc = request.url.params.get("service")
             return self._json(200, {"service": svc, "countries": self.countries.get(svc, [])})
+        if request.method == "GET" and path.startswith("/countries/") and path.endswith("/operators"):
+            cc, svc = path.split("/")[2], request.url.params.get("service")
+            row = next((r for r in self.countries.get(svc, []) if r["country"] == cc), None)
+            return self._json(200, {"country": cc, "operators": self.carrier_stock.get(
+                (svc, cc), list((row or {}).get("operators") or []))})
         if request.method == "POST" and path in ("/numbers", "/emails", "/proxies", "/rentals", "/esims"):
             return self._buy(request)
         if request.method == "GET" and path == "/proxy/packages":
@@ -637,6 +645,14 @@ class FakeNumberHub:
         row = next((r for r in self.countries.get(body["service"], []) if r["country"] == body["country"]), None)
         if row is None:
             return 409, {"error": "sold_out"}
+        self.number_bodies.append(body)
+        if body.get("operator"):
+            offered = list(row.get("operators") or [])
+            if not offered:
+                return 400, {"error": "operators_unavailable", "country": body["country"]}
+            unknown = [x for x in str(body["operator"]).split(",") if x not in offered]
+            if unknown:
+                return 400, {"error": "bad_operator", "unknown": unknown, "operators": offered}
         price = Decimal(self.true_reserve.get((body["service"], body["country"]), row["price_max"]))
         if Decimal(body["max_price"]) < price:
             return 409, {"error": "price_exceeded", "price": f"{price:.2f}", "max_price": body["max_price"]}
@@ -648,7 +664,8 @@ class FakeNumberHub:
         o = {"id": self.next_id, "kind": "sms", "service": body["service"], "service_name": "WhatsApp",
              "country": body["country"], "country_name": row["name"], "phone": f"1555000{self.next_id}",
              "verification": "sms", "status": "waiting" if row["in_stock"] else "pending",
-             "status_label": "", "price": f"{price:.2f}", "code": None, "codes": [], "operator": None,
+             "status_label": "", "price": f"{price:.2f}", "code": None, "codes": [],
+             "operator": body.get("operator") or None,
              "created_at": iso(now), "expires_at": iso(now + dt.timedelta(minutes=20)),
              "cancel_available_at": iso(now + dt.timedelta(seconds=125))}
         if not row["in_stock"]:

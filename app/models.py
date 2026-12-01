@@ -76,6 +76,16 @@ class Reseller(Base):
     # 1 = the customer pays KaseraPay's QRIS fee: the QR asks for the top-up plus the
     # fee, and the top-up is what is added (payments.kasera_gross). None/0 = the owner.
     kasera_fee_customer: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The country list (Admin → 🗂 Country list). show_rate 1 = how often an app's
+    # numbers in a country got their code is shown on the country's button and on the
+    # price screen (None/0 = not shown). hide_empty: countries with no number right now
+    # are left out of the list, unless it is 0 (the owner lists them, with ⏳). An order
+    # that starts with no number ends with a code about one time in fifty.
+    show_rate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hide_empty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 1 = in a country with more than one carrier the customer may choose the carrier
+    # of their number (None/0 = not offered: every number comes from any carrier).
+    carrier_on: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # What customers read prices in: "usd" (None = the default), "idr" or "both", at
     # the QRIS rate above (app/currency.py). Balances stay in dollars.
     price_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
@@ -227,6 +237,9 @@ class Order(Base):
     country_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     country_iso: Mapped[str | None] = mapped_column(String(2), nullable=True)   # for the flag
     phone: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The carrier the customer asked for (None = any). It is part of the purchase
+    # request, so a replay after a lost reply must send it again, byte for byte.
+    carrier: Mapped[str | None] = mapped_column(String(64), nullable=True)
     member_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     # The markup in force when bought: the purchase request (and its replay after a
     # lost reply) is rebuilt from it, not from today's setting.

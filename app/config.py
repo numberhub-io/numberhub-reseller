@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     numberhub_api_per_sec: float = 8.0
     numberhub_api_burst: int = 16
     payment_checks_per_sec: float = 4.0
+    # Each API key has a limit of its own as well: 60 calls in any 10 seconds. A shop's
+    # client paces its own key under that (5 a second after 6 at once is at most 56 in
+    # 10 seconds), so a busy shop is never refused for rate. 0 = no pacing.
+    numberhub_key_per_sec: float = 5.0
+    numberhub_key_burst: int = 6
     default_markup_pct: Decimal = Decimal("30")
     max_markup_pct: Decimal = Decimal("300")
     sync_interval_sec: float = 5.0

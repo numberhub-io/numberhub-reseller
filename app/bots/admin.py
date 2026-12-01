@@ -157,6 +157,7 @@ async def dashboard(reseller: Reseller):
     kb.button(text="📝 Welcome text", callback_data=Adm(a="welcome"))
     kb.button(text="🆘 Support contact", callback_data=Adm(a="support"))
     kb.button(text="🚫 Block / unblock", callback_data=Adm(a="block"))
+    kb.button(text="🗂 Country list", callback_data=Adm(a="list"))
     # Email codes: a mailbox for one verification mail, sold like a number.
     email_on = getattr(reseller, "email_on", None) != 0
     kb.button(text="📧 Email codes: on" if email_on else "📧 Email codes: off",
@@ -175,7 +176,43 @@ async def dashboard(reseller: Reseller):
               callback_data=Adm(a="esim", arg="off" if esim_on else "on"))
     kb.button(text="🔄 Refresh", callback_data=Adm(a="home"))
     kb.button(text="🏠 Menu", callback_data=Nav(to="menu"))
-    kb.adjust(1, 2, 2, 2, 2, 2, 2, 2, 2)
+    kb.adjust(1, 2, 2, 2, 2, 2, 1, 2, 2, 2)
+    return text, kb.as_markup()
+
+
+def list_screen(reseller: Reseller):
+    """Admin → 🗂 Country list: what customers see when they choose a country."""
+    rate = bool(getattr(reseller, "show_rate", None))
+    hide = getattr(reseller, "hide_empty", None) != 0
+    car = bool(getattr(reseller, "carrier_on", None))
+    text = "\n".join([
+        "🗂 <b>Country list</b>",
+        "",
+        "What your customers see when they choose a country for an app.",
+        "",
+        f"📈 Success %: <b>{'shown' if rate else 'not shown'}</b>",
+        "How often a number for that app and country got its code in the last 30 days, on the country's "
+        "button and on the price screen. A country with too few numbers sold to know shows none.",
+        "",
+        f"⏳ Countries with no number right now: <b>{'hidden' if hide else 'listed'}</b>",
+        "Hidden, the list holds only the countries that have a number now; a customer who types a "
+        "country's name still finds it. Listed, they carry ⏳ and a customer can order: the bot keeps "
+        "looking and nothing is charged meanwhile, but such an order rarely ends with a code.",
+        "",
+        f"📶 Carrier choice: <b>{'offered' if car else 'not offered'}</b>",
+        "Offered, a customer can choose the carrier of their number in a country that has more than one "
+        "(Telkomsel or Indosat in Indonesia, for example). A named carrier can take longer to find than "
+        "any carrier, and the bot says so.",
+    ])
+    kb = InlineKeyboardBuilder()
+    kb.button(text="📈 Hide the success %" if rate else "📈 Show the success %",
+              callback_data=Adm(a="list", arg="rate0" if rate else "rate1"))
+    kb.button(text="⏳ List countries with no number too" if hide else "⏳ Hide countries with no number",
+              callback_data=Adm(a="list", arg="empty0" if hide else "empty1"))
+    kb.button(text="📶 Stop offering the carrier choice" if car else "📶 Offer the carrier choice",
+              callback_data=Adm(a="list", arg="car0" if car else "car1"))
+    kb.button(text="⬅️ Admin panel", callback_data=Adm(a="home"))
+    kb.adjust(1)
     return text, kb.as_markup()
 
 
@@ -719,6 +756,14 @@ def register(r: Router) -> None:
             await show(c, *await dashboard(reseller))
         elif a == "stats":
             await show(c, *await stats_screen(reseller))
+        elif a == "list":
+            change = {"rate1": {"show_rate": 1}, "rate0": {"show_rate": 0},
+                      "empty1": {"hide_empty": 1}, "empty0": {"hide_empty": 0},
+                      "car1": {"carrier_on": 1}, "car0": {"carrier_on": 0}}.get(callback_data.arg)
+            if change:
+                await repo.update_reseller(reseller.id, **change)
+                reseller = await repo.get_reseller(reseller.id)
+            await show(c, *list_screen(reseller))
         elif a == "email" and callback_data.arg in ("on", "off"):
             await repo.update_reseller(reseller.id, email_on=1 if callback_data.arg == "on" else 0)
             await show(c, *await dashboard(await repo.get_reseller(reseller.id)))

@@ -82,6 +82,17 @@ class Pace:
         self.burst = max(1, int(burst))
         self._due = 0.0
 
+    def earliest(self, now: float) -> float:
+        """The first moment from `now` on at which this pace allows a call."""
+        if self.per_sec <= 0:
+            return now
+        return max(now, self._due - (self.burst - 1) / self.per_sec)
+
+    def book(self, at: float) -> None:
+        """A call goes out at `at` (never before `earliest`)."""
+        if self.per_sec > 0:
+            self._due = max(self._due, at) + 1.0 / self.per_sec
+
     async def wait(self) -> float:
         """Wait for this call's turn; returns the seconds waited."""
         if self.per_sec <= 0:
@@ -97,6 +108,27 @@ class Pace:
         return 0.0
 
 
+async def paced(*paces) -> float:
+    """Wait until EVERY one of `paces` allows a call, and take that moment in all of
+    them at once; returns the seconds waited.
+
+    A call to the API answers to two limits, its key's and its address's, and each is
+    counted when the call ARRIVES. Waiting for one and then for the other let calls
+    that had passed the key's pace bunch up behind a busy address and leave it faster
+    than the key allows. Here nothing is taken until both allow it, so each limit
+    holds at the moment the call is sent, and a call that waits holds no place in the
+    other pace meanwhile."""
+    start = time.monotonic()
+    while True:
+        now = time.monotonic()
+        at = max([now] + [p.earliest(now) for p in paces])
+        if at <= now:
+            for p in paces:
+                p.book(now)
+            return now - start
+        await asyncio.sleep(at - now)
+
+
 # One for the whole process: every shop's client shares the platform's address.
 API_PACE = Pace(settings.numberhub_api_per_sec, settings.numberhub_api_burst)
 
@@ -107,6 +139,10 @@ class NumberHub:
         self._base = (base or settings.numberhub_api).rstrip("/")
         self._http = http or httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10))
         self._own_http = http is None
+        # This key's own limit (60 calls in any 10 seconds), next to the address's.
+        # A round of deposit checks on a shop with many open deposits, with its order
+        # reads and its customers' taps beside it, went over it a few times a day.
+        self._pace = Pace(settings.numberhub_key_per_sec, settings.numberhub_key_burst)
 
     async def close(self) -> None:
         if self._own_http:
@@ -121,7 +157,7 @@ class NumberHub:
         hdrs = {"Authorization": f"Bearer {self._key}", "Accept": "application/json", **(headers or {})}
         if content is not None:
             hdrs["Content-Type"] = "application/json"
-        await API_PACE.wait()
+        await paced(self._pace, API_PACE)
         try:
             r = await self._http.request(method, self._base + path, params=params, content=content, headers=hdrs)
         except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as exc:
@@ -162,15 +198,25 @@ class NumberHub:
     async def countries(self, service: str) -> list[dict]:
         return (await self._req("GET", "/countries", params={"service": service})).get("countries", [])
 
+    async def operators(self, country: str, service: str) -> list[str]:
+        """The carriers that have a number for this app in this country right now."""
+        got = (await self._req("GET", f"/countries/{quote(str(country), safe='')}/operators",
+                               params={"service": service})).get("operators")
+        return [x for x in got if isinstance(x, str)] if isinstance(got, list) else []
+
     # ── numbers ──────────────────────────────────────────────────────────────
     @staticmethod
-    def buy_body(service: str, country: str, max_price: Decimal) -> bytes:
+    def buy_body(service: str, country: str, max_price: Decimal, operator: str | None = None) -> bytes:
         """The exact bytes NumberHub hashes for the Idempotency-Key. Serialised
-        here, not by httpx, so a replay (even after an upgrade) is identical."""
-        return json.dumps({"service": service, "country": str(country), "max_price": f"{max_price:.2f}"},
-                          separators=(",", ":"), sort_keys=True).encode()
+        here, not by httpx, so a replay (even after an upgrade) is identical.
+        A purchase with no carrier named has the bytes it always had."""
+        body = {"service": service, "country": str(country), "max_price": f"{max_price:.2f}"}
+        if operator:
+            body["operator"] = operator
+        return json.dumps(body, separators=(",", ":"), sort_keys=True).encode()
 
-    async def buy(self, service: str, country: str, max_price: Decimal, idempotency_key: str) -> dict:
+    async def buy(self, service: str, country: str, max_price: Decimal, idempotency_key: str,
+                  operator: str | None = None) -> dict:
         """Buy a number. The Idempotency-Key makes a retry after a lost reply
         return the same order instead of buying a second one.
 
@@ -179,7 +225,8 @@ class NumberHub:
         and the last answer proves nothing (429, auth, the idempotency gate, a
         timeout), raises TransportError: the outcome is unknown, and the caller
         keeps the hold and lets recovery ask again with the same key."""
-        return await self._purchase("/numbers", self.buy_body(service, country, max_price), idempotency_key, "number")
+        return await self._purchase("/numbers", self.buy_body(service, country, max_price, operator),
+                                    idempotency_key, "number")
 
     async def _purchase(self, path: str, body: bytes, idempotency_key: str, field: str) -> dict:
         """One purchase, asked up to three times with the same key and the same bytes.

@@ -28,6 +28,7 @@ os.environ["ADMIN_IDS"] = "1"
 # test_api_pace checks the pacing itself.
 os.environ["NUMBERHUB_API_PER_SEC"] = "0"
 os.environ["PAYMENT_CHECKS_PER_SEC"] = "0"
+os.environ["NUMBERHUB_KEY_PER_SEC"] = "0"
 os.chdir(_tmp.name)  # no stray .env from the developer's checkout
 
 from aiogram import Dispatcher  # noqa: E402
@@ -470,10 +471,10 @@ async def test_bot_flow():
     check("typing a name searches", "Results for" in session.last_text() and button(session, "WhatsApp"))
     await dp.feed_update(bot, tap(ALICE + 100, button(session, "WhatsApp")))
     labels = [b.text for row in session.last_markup().inline_keyboard for b in row]
-    check("countries best first with the customer's price (no confusing %)",
+    check("countries best first with the customer's price (no confusing %), the one with no number left out",
           labels[0] == "🇺🇸 USA · $0.39" and not any("%" in x for x in labels)
-          and any("⏳" in x for x in labels), labels[0])
-    check("the country page says how many countries", "3 countries" in session.last_text())
+          and not any("⏳" in x for x in labels) and not any("Russia" in x for x in labels), labels[0])
+    check("the country page says how many countries it lists", "2 countries" in session.last_text())
     await dp.feed_update(bot, msg(ALICE + 100, "indo"))
     check("typing a country name on the country page finds it",
           "countries for" in session.last_text() and button(session, "Indonesia"))
@@ -5708,6 +5709,38 @@ async def test_api_pace():
     check("the defaults stay under the API's 10 a second with a burst of 20, checks below that",
           0 < f["numberhub_api_per_sec"].default < 10 and f["numberhub_api_burst"].default < 20
           and 0 < f["payment_checks_per_sec"].default < f["numberhub_api_per_sec"].default)
+    # Each key has a limit of its own: 60 calls in any 10 seconds.
+    check("a key's own pace stays under its limit of 60 calls in any 10 seconds",
+          0 < f["numberhub_key_per_sec"].default
+          and f["numberhub_key_burst"].default + 10 * f["numberhub_key_per_sec"].default < 60,
+          f["numberhub_key_burst"].default + 10 * f["numberhub_key_per_sec"].default)
+    p, starts = Pace(10 * f["numberhub_key_per_sec"].default, f["numberhub_key_burst"].default), []
+    await asyncio.gather(*(go() for _ in range(80)))
+    worst = max(sum(1 for s in starts if a <= s < a + 1.0) for a in starts)
+    check("the key's pace run at ten times its speed: no second holds 60 calls", worst < 60, worst)
+
+    # The two limits together. The address is busy (a backlog that drains), and one shop's
+    # key asks for more than it may: taken one after the other, its calls passed the key's
+    # pace and then left the busy address faster than the key allows.
+    from app.numberhub import paced
+    key, shared, sent = Pace(50, 6), Pace(80, 16), []
+    for _ in range(40):                     # other shops' calls already waiting: about half a second
+        shared.book(_time.monotonic())
+
+    async def call():
+        await paced(key, shared)
+        sent.append(_time.monotonic())
+    await asyncio.gather(*(call() for _ in range(120)))
+    worst_key = max(sum(1 for s in sent if a <= s < a + 1.0) for a in sent)
+    gaps = sorted(b - a for a, b in zip(sent, sent[1:]))
+    check("behind a busy address the key still sends at its own pace: no second holds 60 calls (ten times real speed)",
+          worst_key < 60 and len(sent) == 120, worst_key)
+    check("...and the address's pace holds for those calls too (never two closer than its step, after the first)",
+          gaps[len(gaps) // 20] >= 1 / 80 - 0.004, f"{gaps[0]:.4f} {gaps[len(gaps) // 20]:.4f}")
+    quiet, t0 = Pace(50, 6), _time.monotonic()
+    waited = await paced(quiet, Pace(0, 1))
+    check("a pace that is off never holds a call back, and a free one lets it go at once",
+          waited < 0.02 and _time.monotonic() - t0 < 0.05 and await paced() < 0.02, f"{waited:.4f}")
 
     class Count:
         def __init__(self):
@@ -5716,6 +5749,12 @@ async def test_api_pace():
         async def wait(self):
             self.n += 1
             return 0.0
+
+        def earliest(self, now):
+            return now
+
+        def book(self, at):
+            self.n += 1
     saved_api, saved_check = numberhub.API_PACE, payments.CHECK_PACE
     saved_rows, saved_fn = repo.pending_payments, payments.check
     numberhub.API_PACE, payments.CHECK_PACE = Count(), Count()
@@ -5725,6 +5764,13 @@ async def test_api_pace():
         await client.services()
         check("every call of the client goes through the shared pace", numberhub.API_PACE.n == 2,
               numberhub.API_PACE.n)
+        mine = client._pace = Count()
+        await client.balance()
+        await client.services()
+        other = FakeNumberHub().client()
+        check("...and through the pace of its own key, which no other shop's client shares",
+              mine.n == 2 and numberhub.API_PACE.n == 4 and isinstance(other._pace, Pace)
+              and other._pace is not FakeNumberHub().client()._pace, mine.n)
         seen = []
 
         async def rows():
@@ -5742,6 +5788,346 @@ async def test_api_pace():
         repo.pending_payments, payments.check = saved_rows, saved_fn
 
 
+async def test_country_list_switches():
+    """2026-12-01: the owner of the busiest shop asked for the success % his customers
+    see on the website, and for the countries marked with an hourglass to go. Both are
+    the owner's choice (Admin, Country list) and stay as they were until chosen."""
+    print("the country list: success % and countries with no number")
+    from app.bots.callbacks import Adm, Cty, Svc
+    from app.bots.reseller import build_router, listed_countries, shown_rate
+    own = 5291
+    api = FakeNumberHub()
+    r = await make_reseller(api, owner=own, bot_id=91101)
+    session = FakeSession(bot_id=91101)
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+    cust = 99501
+    await member(r, cust, "5.00")
+    labels = lambda: [b.text for row in (session.last_markup().inline_keyboard if session.last_markup() else [])  # noqa: E731
+                      for b in row]
+
+    await dp.feed_update(bot, tap(cust, Svc(code="wa").pack()))
+    got = labels()
+    check("until the owner chooses: no % on any country, and the one with no number is not listed",
+          not any("%" in x for x in got) and not any("Russia" in x for x in got) and not any("⏳" in x for x in got)
+          and "⏳" not in session.last_text() and "% =" not in session.last_text()
+          and "2 countries" in session.last_text(), str(got[:3]))
+    await dp.feed_update(bot, msg(cust, "russia"))
+    check("...a customer who types its name still finds it, with its mark",
+          any("Russia" in x and x.endswith("⏳") for x in labels()), str(labels()[:2]))
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="187").pack()))
+    check("...and no rate on the price screen", "Delivery rate" not in session.last_text(), session.last_text()[:90])
+
+    await dp.feed_update(bot, msg(own, "/admin"))
+    check("the Admin panel has the Country list button", button(session, "Country list") == Adm(a="list").pack())
+    await dp.feed_update(bot, tap(own, Adm(a="list").pack()))
+    check("its screen says how the list is now, with a button for each choice",
+          "Success %: <b>not shown</b>" in session.last_text() and "right now: <b>hidden</b>" in session.last_text()
+          and button(session, "Show the success %") == Adm(a="list", arg="rate1").pack()
+          and button(session, "List countries with no number too") == Adm(a="list", arg="empty0").pack(),
+          session.last_text()[:120])
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="empty0").pack()))
+    check("the owner lists them: the screen says so and offers to hide them again",
+          (await repo.get_reseller(r.id)).hide_empty == 0 and "right now: <b>listed</b>" in session.last_text()
+          and button(session, "Hide countries with no number") == Adm(a="list", arg="empty1").pack())
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="rate1").pack()))
+    on = await repo.get_reseller(r.id)
+    check("one tap shows the success %", on.show_rate == 1 and on.hide_empty == 0
+          and "Success %: <b>shown</b>" in session.last_text() and button(session, "Hide the success %") is not None)
+
+    await dp.feed_update(bot, tap(cust, Svc(code="wa").pack()))
+    got = labels()
+    check("a country with a known rate carries it after its price",
+          any("USA" in x and x.endswith("· 62%") for x in got), str(got[:3]))
+    check("a country with too few numbers sold to know shows none",
+          any("Indonesia" in x and "%" not in x for x in got), str(got[:3]))
+    check("a country with no number keeps its mark, after its %",
+          any("Russia" in x and x.endswith("· 5% ⏳") for x in got), str(got[:3]))
+    check("one line under the list says what the % is, next to the hourglass line",
+          "% =" in session.last_text() and "⏳ =" in session.last_text(), session.last_text()[-160:])
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="187").pack()))
+    check("the price screen names the rate", "Delivery rate: 62%" in session.last_text(), session.last_text()[:120])
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("...and says nothing where it is not known", "Delivery rate" not in session.last_text())
+    check("a rate that is not a number from 0 to 100 is never shown",
+          all(shown_rate(on, {"rate": v}) is None for v in (None, True, "62", -1, 101, float("nan")))
+          and shown_rate(on, {"rate": 0}) == 0 and shown_rate(on, {"rate": 61.9}) == 61)
+
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="empty1").pack()))
+    hid = await repo.get_reseller(r.id)
+    check("the second choice is kept next to the first", hid.hide_empty == 1 and hid.show_rate == 1
+          and "right now: <b>hidden</b>" in session.last_text()
+          and button(session, "List countries with no number too") is not None)
+    await dp.feed_update(bot, tap(cust, Svc(code="wa").pack()))
+    got = labels()
+    check("hidden: the country with no number is not listed, and no hourglass is left on the screen",
+          not any("Russia" in x for x in got) and not any("⏳" in x for x in got)
+          and "⏳" not in session.last_text() and "2 countries" in session.last_text(), session.last_text()[:80])
+    await dp.feed_update(bot, msg(cust, "russia"))
+    check("a customer who types its name still finds it", any("Russia" in x for x in labels()), str(labels()[:2]))
+    empty = [dict(x, in_stock=False) for x in api.countries["wa"]]
+    check("an app with no number anywhere right now still lists its countries (never an empty list)",
+          len(listed_countries(hid, empty)) == 3 and len(listed_countries(hid, api.countries["wa"])) == 2
+          and len(listed_countries(on, api.countries["wa"])) == 3)
+
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="rate0").pack()))
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="empty0").pack()))
+    back = await repo.get_reseller(r.id)
+    await dp.feed_update(bot, tap(cust, Svc(code="wa").pack()))
+    got = labels()
+    check("both can be switched back: no %, and the countries with no number listed with their mark and its line",
+          back.show_rate == 0 and back.hide_empty == 0 and not any("%" in x for x in got)
+          and any("Russia" in x and x.endswith("⏳") for x in got) and "⏳ =" in session.last_text(), str(got[:3]))
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="anything").pack()))
+    check("an unknown choice changes nothing", (await repo.get_reseller(r.id)).show_rate == 0
+          and "Country list" in session.last_text())
+    other = await make_reseller(FakeNumberHub(), owner=5292, bot_id=91102)
+    check("another shop is untouched", other.show_rate is None and other.hide_empty is None)
+    from app.i18n import LANGS as _langs, _table as _tab
+    same = [code for code in _langs if code != "en" and _tab(code)["cty_rate_legend"] == _tab("en")["cty_rate_legend"]]
+    check("the new line exists in all 14 languages, translated",
+          all("cty_rate_legend" in _tab(code) for code in _langs) and not same, str(same))
+    runtime._bots.pop(r.id, None)
+    runtime._bots.pop(other.id, None)
+
+
+async def test_carrier_choice():
+    """2026-12-01: a shop owner asked to let customers choose the carrier (Telkomsel,
+    XL, Indosat in Indonesia). In that shop's own numbers one carrier delivered a code
+    six times as often as another. The owner offers the choice; it is off until then.
+    The purchase button carries the carrier its own screen shows: what is remembered
+    of a choice only fills the screen in, so a restart cannot change what is bought."""
+    print("the carrier of a number")
+    from app.bots.callbacks import Adm, Buy, BuyOp, Car, Cty, Svc
+    from app.bots.reseller import build_router
+    from app.numberhub import NumberHub
+    from app.texts import carrier_name
+    own = 5391
+    api = FakeNumberHub()
+    indo = next(x for x in api.countries["wa"] if x["country"] == "6")
+    indo["operators"] = ["telkomsel", "indosat", "xl_axiata", "axis"]
+    api.carrier_stock[("wa", "6")] = ["telkomsel", "indosat", "xl_axiata"]
+    r = await make_reseller(api, owner=own, bot_id=91201)
+    session = FakeSession(bot_id=91201)
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+    cust = 99601
+    m = await member(r, cust, "5.00")
+    labels = lambda: [b.text for row in (session.last_markup().inline_keyboard if session.last_markup() else [])  # noqa: E731
+                      for b in row]
+    plain = Buy(code="wa", cc="6", cents=33).pack()
+    with_op = lambda op: BuyOp(code="wa", cc="6", cents=33, op=op).pack()      # noqa: E731
+
+    async def newest():
+        return (await repo.member_orders(m.id, 1))[0]
+
+    async def give_back(order):
+        await selling.cancel(r, await repo.get_member(m.id), order.id)
+
+    old_bytes = b'{"country":"6","max_price":"0.25","service":"wa"}'
+    check("a purchase with no carrier named sends the bytes it always sent",
+          NumberHub.buy_body("wa", "6", D("0.25")) == old_bytes and NumberHub.buy_body("wa", "6", D("0.25"), None) == old_bytes
+          and NumberHub.buy_body("wa", "6", D("0.25"), "telkomsel")
+          == b'{"country":"6","max_price":"0.25","operator":"telkomsel","service":"wa"}')
+    check("carrier names read as names", carrier_name("xl_axiata") == "XL Axiata" and carrier_name("telkomsel") == "Telkomsel"
+          and carrier_name("at_t") == "AT T" and carrier_name("") == "" and carrier_name(None) == "")
+
+    # ── not offered until the owner says so ──
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("until the owner offers it, the price screen has no carrier button and the plain purchase button",
+          not any("Carrier" in x for x in labels()) and button(session, "Buy") == plain, str(labels()))
+    selling.choose_carrier(m.id, "wa", "6", "telkomsel")           # something remembered from another time
+    o = await selling.buy(r, m, "wa", "6", None)
+    check("...a purchase names no carrier, whatever is remembered",
+          "operator" not in api.number_bodies[-1] and o.carrier is None)
+    await give_back(o)
+    held, n_bodies = (await repo.get_member(m.id)).held, len(api.number_bodies)
+    await dp.feed_update(bot, tap(cust, with_op("telkomsel")))
+    check("...and a button that names one buys nothing: nothing asked or held, the customer is told",
+          len(api.number_bodies) == n_bodies and (await repo.get_member(m.id)).held == held
+          and "cannot be chosen right now" in session.last_text() and not any("Carrier" in x for x in labels()),
+          session.last_text()[:100])
+    selling.choose_carrier(m.id, "wa", "6", None)
+
+    # ── the owner offers it ──
+    await dp.feed_update(bot, tap(own, Adm(a="list").pack()))
+    check("the Country list screen has the third choice",
+          "Carrier choice: <b>not offered</b>" in session.last_text()
+          and button(session, "Offer the carrier choice") == Adm(a="list", arg="car1").pack())
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="car1").pack()))
+    r = await repo.get_reseller(r.id)
+    check("one tap offers it", r.carrier_on == 1 and "Carrier choice: <b>offered</b>" in session.last_text()
+          and button(session, "Stop offering the carrier choice") is not None)
+
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="187").pack()))
+    check("a country with no carriers to name has no carrier button", not any("Carrier" in x for x in labels())
+          and button(session, "Buy") == Buy(code="wa", cc="187", cents=39).pack(), str(labels()))
+    await dp.feed_update(bot, tap(cust, Svc(code="wa").pack()))
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("a country with several has it, it says any carrier, and the purchase button says any carrier too",
+          button(session, "📶 Carrier: any") == Car(code="wa", cc="6").pack() and button(session, "Buy") == with_op("-"),
+          str(labels()))
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6").pack()))
+    got = labels()
+    check("the carrier screen: any carrier first and ticked, then each carrier by name",
+          got[0] == "✅ Any carrier (fastest)" and got[1:5] == ["Telkomsel", "Indosat", "XL Axiata", "Axis ⏳"], str(got))
+    check("a carrier with no number right now carries the hourglass, and the screen says what it means",
+          "⏳ =" in session.last_text() and "a named carrier can take longer" in session.last_text(),
+          session.last_text()[-150:])
+    check("Back returns to the price screen", button(session, "Back") == Cty(code="wa", cc="6").pack())
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6", op="telkomsel").pack()))
+    check("a tap chooses it: back on the price screen, the carrier button names it and the purchase button carries it",
+          button(session, "📶 Carrier: Telkomsel") == Car(code="wa", cc="6").pack()
+          and button(session, "Buy") == with_op("telkomsel"), str(labels()))
+    await dp.feed_update(bot, msg(cust, "usa"))
+    check("the carrier screens belong to the app's country list: a name typed after them finds a country of that app",
+          any("USA" in x and "$" in x for x in labels()), str(labels()[:2]))
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6").pack()))
+    check("opened again, the chosen one is ticked and any carrier is not",
+          labels()[0] == "Any carrier (fastest)" and "✅ Telkomsel" in labels(), str(labels()))
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6", op="vodafone").pack()))
+    check("a carrier the country does not list cannot be chosen",
+          selling.chosen_carrier(m.id, "wa", "6") == "telkomsel" and button(session, "Buy") == with_op("telkomsel"))
+
+    # ── buying: the button decides ──
+    await dp.feed_update(bot, tap(cust, with_op("telkomsel")))
+    mine = await newest()
+    check("the purchase names the carrier, the order keeps it and the card shows it",
+          api.number_bodies[-1].get("operator") == "telkomsel" and mine.carrier == "telkomsel"
+          and mine.status == "waiting" and "📶 Carrier: Telkomsel" in session.last_text(), session.last_text()[:160])
+    check("the wallet's order is on that carrier", api.orders[mine.nh_id]["operator"] == "telkomsel")
+    await give_back(mine)
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("the choice is still on the price screen for the next number of that app there",
+          button(session, "📶 Carrier: Telkomsel") is not None and button(session, "Buy") == with_op("telkomsel"))
+    selling._carrier.clear()                    # the process restarted, or six hours passed
+    await dp.feed_update(bot, tap(cust, with_op("telkomsel")))
+    kept = await newest()
+    check("a screen that says Telkomsel buys Telkomsel, even when the remembered choice is gone",
+          kept.id != mine.id and kept.carrier == "telkomsel" and api.number_bodies[-1].get("operator") == "telkomsel")
+    await give_back(kept)
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("...and the next price screen says any carrier again, on both buttons",
+          button(session, "📶 Carrier: any") is not None and button(session, "Buy") == with_op("-"))
+    selling.choose_carrier(m.id, "wa", "6", "indosat")     # chosen on a newer screen
+    await dp.feed_update(bot, tap(cust, with_op("-")))     # ...and the older screen, which says any, is tapped
+    older = await newest()
+    check("a screen that says any carrier buys from any carrier, whatever was chosen on a later screen",
+          older.carrier is None and "operator" not in api.number_bodies[-1])
+    await give_back(older)
+    await dp.feed_update(bot, tap(cust, plain))            # a price screen from before the choice was offered
+    before = await newest()
+    check("a purchase button from before the choice was offered buys from any carrier",
+          before.carrier is None and "operator" not in api.number_bodies[-1])
+    await give_back(before)
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="187").pack()))
+    check("the choice is for that app in that country only", not any("Carrier" in x for x in labels()))
+    await member(r, 99602, "5.00")
+    await dp.feed_update(bot, tap(99602, Cty(code="wa", cc="6").pack()))
+    check("...and for that customer only", button(session, "📶 Carrier: any") is not None and button(session, "Buy") == with_op("-"))
+
+    # ── a lost reply: the replay sends the same bytes ──
+    api.lose_replies = 3
+    try:
+        await selling.buy(r, await repo.get_member(m.id), "wa", "6", None, "telkomsel")
+        lost = ""
+    except SellError as e:
+        lost = e.reason
+    stuck = [x for x in await repo.member_orders(m.id, 5) if x.status == Order.BUYING]
+    n_orders = len(api.orders)
+    check("three lost replies with a carrier named: 'processing', the hold and the carrier are kept",
+          lost == "processing" and len(stuck) == 1 and stuck[0].carrier == "telkomsel")
+    selling.choose_carrier(m.id, "wa", "6", "axis")                # the customer changes their mind meanwhile
+    await repo.update_reseller(r.id, carrier_on=0)                 # ...and the owner stops offering the choice
+    orig = repo.stale_buying
+    repo.stale_buying = lambda older_than_sec=60: orig(older_than_sec=0)
+    try:
+        await selling.recover_buying()
+    finally:
+        repo.stale_buying = orig
+    await repo.update_reseller(r.id, carrier_on=1)
+    r = await repo.get_reseller(r.id)
+    rec = await repo.get_order(stuck[0].id)
+    check("recovery asks again with the order's own carrier: the ONE number bought is linked, no second one",
+          rec.status == "waiting" and rec.nh_id in api.orders and len(api.orders) == n_orders
+          and api.orders[rec.nh_id]["operator"] == "telkomsel", f"{rec.status} {len(api.orders)} {n_orders}")
+    await give_back(rec)
+
+    # ── the carrier is gone ──
+    indo["operators"] = ["telkomsel", "indosat"]
+    selling.invalidate_prices(r.id)
+    held, n_bodies = (await repo.get_member(m.id)).held, len(api.number_bodies)
+    await dp.feed_update(bot, tap(cust, with_op("axis")))
+    check("a carrier the country no longer lists: nothing is asked or held, the customer is told and is back on the price screen with any carrier",
+          len(api.number_bodies) == n_bodies and (await repo.get_member(m.id)).held == held
+          and "cannot be chosen right now" in session.last_text() and button(session, "📶 Carrier: any") is not None
+          and button(session, "Buy") == with_op("-") and selling.chosen_carrier(m.id, "wa", "6") is None,
+          session.last_text()[:120])
+    selling.choose_carrier(m.id, "wa", "6", "telkomsel")
+    api.fail_next_buy = "bad_operator"
+    try:
+        await selling.buy(r, await repo.get_member(m.id), "wa", "6", None, "telkomsel")
+        said = ""
+    except SellError as e:
+        said = e.reason
+    check("the wallet refuses the carrier: the hold comes back and the choice is forgotten",
+          said == "carrier_gone" and (await repo.get_member(m.id)).held == held
+          and selling.chosen_carrier(m.id, "wa", "6") is None, said)
+
+    # ── names from the API ──
+    odd = {"operators": ["telkomsel", "bad name", "x:y", "ÜBER", "", "a" * 33, 7, "indosat", "at&t", "xl_axiata"]}
+    check("only names the API itself would take on a purchase are offered (no space, colon, capital or 33rd letter)",
+          selling.offered_carriers(r, odd) == ["telkomsel", "indosat", "xl_axiata"]
+          and selling.offered_carriers(r, {"operators": ["telkomsel", "x:y"]}) == []
+          and selling.offered_carriers(r, None) == [] and selling.offered_carriers(r, {}) == [])
+    longest = BuyOp(code="blt", cc="1001", cents=999999, op="a" * 32).pack()
+    check("the longest carrier name still fits a button (64 bytes)", len(longest.encode()) <= 64, len(longest.encode()))
+
+    # ── stock cannot be read: no carrier is marked ──
+    indo["operators"] = ["telkomsel", "indosat", "xl_axiata", "axis"]
+    selling.invalidate_prices(r.id)
+    selling._carrier_stock.clear()
+    real = selling.carriers_in_stock
+
+    async def unreadable(*_a):
+        return None
+    selling.carriers_in_stock = unreadable
+    try:
+        await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6").pack()))
+        check("when the carriers' stock cannot be read, all are listed and none is marked",
+              labels()[1:5] == ["Telkomsel", "Indosat", "XL Axiata", "Axis"] and "⏳" not in session.last_text(), str(labels()))
+    finally:
+        selling.carriers_in_stock = real
+
+    # ── switched off again ──
+    selling.choose_carrier(m.id, "wa", "6", "telkomsel")
+    await dp.feed_update(bot, tap(own, Adm(a="list", arg="car0").pack()))
+    r = await repo.get_reseller(r.id)
+    await dp.feed_update(bot, tap(cust, Cty(code="wa", cc="6").pack()))
+    check("the owner stops offering it: the carrier button is gone and the purchase button is the plain one",
+          r.carrier_on == 0 and not any("Carrier" in x for x in labels()) and button(session, "Buy") == plain)
+    await dp.feed_update(bot, tap(cust, Car(code="wa", cc="6").pack()))
+    check("...an old carrier button opens the price screen, not a list", not any("Telkomsel" in x for x in labels())
+          and "Price" in session.last_text(), str(labels()))
+    n_bodies = len(api.number_bodies)
+    await dp.feed_update(bot, tap(cust, with_op("telkomsel")))
+    check("...an old purchase button that names a carrier buys nothing and says so",
+          len(api.number_bodies) == n_bodies and "cannot be chosen right now" in session.last_text())
+    last = await selling.buy(r, await repo.get_member(m.id), "wa", "6", None)
+    check("...and numbers come from any carrier again", last.carrier is None and "operator" not in api.number_bodies[-1])
+    await give_back(last)
+
+    keys = ("carrier_line", "carrier_any", "carrier_title", "btn_carrier_any", "err_carrier")
+    missing = [(lang, k) for lang in LANGS for k in keys if k not in _table(lang)]
+    same = [(lang, k) for lang in LANGS if lang != "en" for k in keys if _table(lang).get(k) == _table("en")[k]]
+    check("the carrier texts exist in all 14 languages, translated", not missing and not same, f"{missing[:3]} {same[:3]}")
+    runtime._bots.pop(r.id, None)
+
+
 async def main():
     await init_db()
     test_prices()
@@ -5753,7 +6139,8 @@ async def main():
                test_review_defects_2026_11_25, test_commission_per_product, test_first_payment_path,
                test_every_mailbox, test_ux_review_batch,
                test_back_to_the_purchase,
-               test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace):
+               test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
+               test_country_list_switches, test_carrier_choice):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

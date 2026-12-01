@@ -20,13 +20,14 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app import currency, payments, repo, selling
 from app.bots import errors
-from app.bots.callbacks import AZ, Adm, Buy, Cty, Em, Es, Lang, Nav, Noop, Ord, Pay, Px, Rn, Svc, SvcPage
+from app.bots.callbacks import (AZ, Adm, Buy, BuyOp, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, Pay, Px, Rn, Svc,
+                                SvcPage)
 from app.catalog_ui import ANY_OTHER, LETTERS, POPULAR, by_letter, icon, letter_counts, more_popular, nice_name
 from app.i18n import LANGS, resolve, t
 from app.models import Member, Order, Reseller
 from app.selling import SellError
-from app.texts import (after_credit_kb, days_label, esc, esim_card, money, order_card, proxy_card, rent_period,
-                       rent_service_label, usd)
+from app.texts import (after_credit_kb, carrier_name, days_label, esc, esim_card, money, order_card, proxy_card,
+                       rent_period, rent_service_label, usd)
 
 log = logging.getLogger(__name__)
 AZ_PAGE = 30
@@ -271,7 +272,7 @@ async def _prompt_expired(event) -> None:
 # The buttons of an app's country list and of what it leads to: its pages, a country
 # (the price to confirm), the purchase (one that fails comes back to the list; one that
 # succeeds leaves it, see `buy`), the page-number button. Anything else leaves the list.
-_LIST_BUTTONS = ("s:", "c:", "b:", "x:")
+_LIST_BUTTONS = ("s:", "c:", "b:", "bo:", "cr:", "x:")
 
 
 async def _leave_list(event, state: FSMContext | None) -> None:
@@ -484,15 +485,40 @@ async def az_screen(reseller: Reseller, lang: str, letter: str = "", page: int =
     return t(lang, "az_letter", letter=letter, n=len(rows)), kb.as_markup()
 
 
-def _country_label(r: dict) -> str:
+def shown_rate(reseller: Reseller, r: dict) -> int | None:
+    """The success % a shop shows for a country: how often a number for this app there
+    got its code in the last 30 days. None when the owner has not switched it on, or
+    when too few numbers were sold there to know."""
+    if not getattr(reseller, "show_rate", None):
+        return None
+    rate = r.get("rate")
+    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 100:
+        return None
+    return int(rate)
+
+
+def _country_label(r: dict, rate: int | None = None) -> str:
     label = f"{r['emoji']} {r.get('name') or r['country']} · {money(r['member_price'])}"
+    if rate is not None:
+        label += f" · {rate}%"
     if not r.get("in_stock"):
         label += " ⏳"
     return label[:60]
 
 
+def listed_countries(reseller: Reseller, rows: list[dict]) -> list[dict]:
+    """The countries a shop lists for an app: those that have a number right now.
+    The ones that have none are left out unless the owner lists them, because an order
+    that starts with no number ends with a code about one time in fifty (and a typed
+    name still finds them). When no country has a number, all are listed, so the list
+    is never empty for an app that only needs a moment."""
+    if getattr(reseller, "hide_empty", None) == 0:
+        return rows
+    return [r for r in rows if r.get("in_stock")] or rows
+
+
 async def countries_screen(reseller: Reseller, lang: str, code: str, page: int = 0):
-    rows = await selling.countries(reseller, code)
+    rows = listed_countries(reseller, await selling.countries(reseller, code))
     name = await display_name(reseller, code)
     kb = InlineKeyboardBuilder()
     if not rows:
@@ -504,7 +530,7 @@ async def countries_screen(reseller: Reseller, lang: str, code: str, page: int =
     page = max(0, min(page, pages - 1))
     chunk = rows[page * CTY_PAGE:(page + 1) * CTY_PAGE]
     for r in chunk:
-        kb.button(text=_country_label(r), callback_data=Cty(code=code, cc=str(r["country"])))
+        kb.button(text=_country_label(r, shown_rate(reseller, r)), callback_data=Cty(code=code, cc=str(r["country"])))
     nav = 0
     if pages > 1:
         if page > 0:
@@ -523,6 +549,8 @@ async def countries_screen(reseller: Reseller, lang: str, code: str, page: int =
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     kb.adjust(*([1] * len(chunk)), *([nav] if nav else []), *([1] if find else []), 2)
     text = t(lang, "cty_title", service=esc(name), n=len(rows))
+    if any(shown_rate(reseller, r) is not None for r in chunk):
+        text += f"\n<i>{t(lang, 'cty_rate_legend')}</i>"
     if any(not r.get("in_stock") for r in chunk):
         text += f"\n<i>{t(lang, 'cty_legend')}</i>"
     return text, kb.as_markup()
@@ -543,21 +571,63 @@ async def confirm_screen(reseller: Reseller, member: Member, lang: str, code: st
     if member.available < price:
         # Not enough for it: after a top-up one tap brings the customer back here.
         selling.remember_route(member.id, code, str(cc), name, row["emoji"])
+    rate = shown_rate(reseller, row)
     text = t(lang, "confirm", service=esc(name), flag=row["emoji"], country=esc(row.get("name") or cc),
-             price=money(price), rate="", available=money(member.available))
+             price=money(price), rate=t(lang, "confirm_rate", rate=rate) if rate is not None else "",
+             available=money(member.available))
     if not row.get("in_stock"):
         text += t(lang, "confirm_queued")
     if note:
         text = f"{note}\n\n{text}"
+    ops = selling.offered_carriers(reseller, row)
+    mine = selling.chosen_carrier(member.id, code, str(cc)) if ops else None
+    if mine and mine not in ops:
+        selling.choose_carrier(member.id, code, str(cc), None)
+        mine = None
+    # Where a carrier is shown, the purchase button carries the one shown.
     short = _buy_row(kb, reseller, member, lang, price, t(lang, "btn_confirm", price=money(price)),
-                     Buy(code=code, cc=str(cc), cents=int(price * 100)))
+                     BuyOp(code=code, cc=str(cc), cents=int(price * 100), op=mine or "-") if ops
+                     else Buy(code=code, cc=str(cc), cents=int(price * 100)))
     if short:
         text += "\n\n" + short
     sizes = [1]
+    if ops:
+        # The carrier this customer chose for this app here, on the button that changes it.
+        kb.button(text=t(lang, "carrier_line", carrier=carrier_name(mine) if mine else t(lang, "carrier_any")),
+                  callback_data=Car(code=code, cc=str(cc)))
+        sizes.append(1)
     kb.button(text=t(lang, "btn_back"), callback_data=Svc(code=code, page=back_page))
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     sizes.append(2)
     kb.adjust(*sizes)
+    return text, kb.as_markup()
+
+
+async def carrier_screen(reseller: Reseller, member: Member, lang: str, code: str, cc: str):
+    """The carriers of one country for one app. None when there is no choice to make."""
+    rows = await selling.countries(reseller, code)
+    row = next((r for r in rows if str(r["country"]) == str(cc)), None)
+    ops = selling.offered_carriers(reseller, row)
+    if not ops:
+        return None
+    stocked = await selling.carriers_in_stock(reseller, code, str(cc))
+    mine = selling.chosen_carrier(member.id, code, str(cc))
+    if mine not in ops:
+        mine = None
+    kb = InlineKeyboardBuilder()
+    kb.button(text=("" if mine else "✅ ") + t(lang, "btn_carrier_any"), callback_data=Car(code=code, cc=str(cc), op="-"))
+    waits = False
+    for op in ops:
+        empty = stocked is not None and op not in stocked
+        waits = waits or empty
+        kb.button(text=("✅ " if op == mine else "") + carrier_name(op) + (" ⏳" if empty else ""),
+                  callback_data=Car(code=code, cc=str(cc), op=op))
+    kb.button(text=t(lang, "btn_back"), callback_data=Cty(code=code, cc=str(cc)))
+    kb.adjust(1, *([2] * (len(ops) // 2)), *([1] if len(ops) % 2 else []), 1)
+    text = t(lang, "carrier_title", service=esc(await display_name(reseller, code)), flag=row["emoji"],
+             country=esc(row.get("name") or cc))
+    if waits:
+        text += f"\n\n<i>{t(lang, 'cty_legend')}</i>"
     return text, kb.as_markup()
 
 
@@ -1073,7 +1143,8 @@ def error_text(exc: SellError, reseller: Reseller, member: Member, lang: str) ->
                  id=member.telegram_id, support=support_label(reseller, lang))
     key = {"paused": "err_paused", "sold_out": "err_sold_out", "too_many_open": "err_too_many",
            "busy": "err_busy", "processing": "err_processing", "blocked": "blocked",
-           "email_limit": "err_email_limit", "number_limit": "err_number_limit"}.get(exc.reason, "err_failed")
+           "email_limit": "err_email_limit", "number_limit": "err_number_limit",
+           "carrier_gone": "err_carrier"}.get(exc.reason, "err_failed")
     if exc.reason == "rent_limit":
         return t(lang, "err_rent_limit", n=selling.RENT_MAX_ACTIVE)
     if exc.reason == "esim_limit":
@@ -1206,19 +1277,45 @@ def build_router(reseller_id: int) -> Router:
         except SellError:
             await c.answer(t(lang, "err_busy"), show_alert=True)
 
+    @r.callback_query(Car.filter())
+    async def car(c: CallbackQuery, callback_data: Car, reseller: Reseller, member: Member, lang: str,
+                  state: FSMContext):
+        code, cc, op = callback_data.code, callback_data.cc, callback_data.op
+        try:
+            if op:
+                rows = await selling.countries(reseller, code)
+                row = next((x for x in rows if str(x["country"]) == str(cc)), None)
+                if op == "-" or op in selling.offered_carriers(reseller, row):
+                    selling.choose_carrier(member.id, code, cc, None if op == "-" else op)
+            screen = None if op else await carrier_screen(reseller, member, lang, code, cc)
+            if screen is None:
+                # A choice was made, or there is none to make: the price screen, with it.
+                data = await state.get_data()
+                page = int(data.get("cpage") or 0) if data.get("svc") == code else 0
+                screen = await confirm_screen(reseller, member, lang, code, cc, back_page=page)
+            await _show(c, *screen)
+            await c.answer()
+        except SellError:
+            await c.answer(t(lang, "err_busy"), show_alert=True)
+
     @r.callback_query(Buy.filter())
-    async def buy(c: CallbackQuery, callback_data: Buy, reseller: Reseller, member: Member, lang: str,
+    @r.callback_query(BuyOp.filter())
+    async def buy(c: CallbackQuery, callback_data: Buy | BuyOp, reseller: Reseller, member: Member, lang: str,
                   state: FSMContext):
         await c.answer(t(lang, "buying"))
         shown = Decimal(callback_data.cents) / 100
+        # The carrier the tapped button's own screen showed ("-" or none = any carrier).
+        carrier = getattr(callback_data, "op", "-")
         try:
-            order = await selling.buy(reseller, member, callback_data.code, callback_data.cc, shown)
+            order = await selling.buy(reseller, member, callback_data.code, callback_data.cc, shown,
+                                      None if carrier == "-" else carrier)
         except SellError as exc:
             if exc.reason == "duplicate":
                 return                  # a double tap: the first tap is buying and shows the card
             fresh = await repo.get_member(member.id) or member
-            if exc.reason == "price_changed":
-                note = t(lang, "err_price_changed", price=money(exc.price))
+            if exc.reason in ("price_changed", "carrier_gone"):
+                note = (t(lang, "err_price_changed", price=money(exc.price)) if exc.reason == "price_changed"
+                        else t(lang, "err_carrier"))
                 try:
                     await _show(c, *await confirm_screen(reseller, fresh, lang, callback_data.code,
                                                          callback_data.cc, note))
@@ -2051,7 +2148,8 @@ def build_router(reseller_id: int) -> Router:
             if hits:
                 kb = InlineKeyboardBuilder()
                 for row in hits[:CTY_PAGE]:
-                    kb.button(text=_country_label(row), callback_data=Cty(code=svc_code, cc=str(row["country"])))
+                    kb.button(text=_country_label(row, shown_rate(reseller, row)),
+                              callback_data=Cty(code=svc_code, cc=str(row["country"])))
                 kb.button(text=t(lang, "btn_back"), callback_data=Svc(code=svc_code, page=0))
                 kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
                 kb.adjust(*([1] * min(len(hits), CTY_PAGE)), 2)

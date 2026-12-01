@@ -360,7 +360,9 @@ def _map_error(exc: NumberHubError, reseller: Reseller) -> SellError:
     if problem:
         asyncio.ensure_future(warn_owner(reseller, problem))
         return SellError("paused")
-    if code in ("sold_out", "purchase_failed", "unknown_service", "operators_unavailable", "unknown_package",
+    if code in ("bad_operator", "operators_unavailable"):
+        return SellError("carrier_gone")        # the carrier that was asked for cannot be named (any more)
+    if code in ("sold_out", "purchase_failed", "unknown_service", "unknown_package",
                 "invalid_country", "invalid_duration", "changed", "unknown_region"):
         return SellError("sold_out")
     if code == "price_exceeded":
@@ -407,7 +409,9 @@ BUYING_GIVE_UP_SEC = 20 * 3600       # NumberHub keeps a key 24 h: never replay 
 
 
 async def buy(reseller: Reseller, member: Member, service: str, country: str,
-              shown_price: Decimal | None = None) -> Order:
+              shown_price: Decimal | None = None, carrier: str | None = None) -> Order:
+    """`carrier`: the one named on the button the customer tapped (None = any). What is
+    remembered of their choice only fills the price screen in; it never decides a purchase."""
     if reseller.status != Reseller.ACTIVE:
         raise SellError("paused")
     if member.is_blocked:
@@ -416,7 +420,7 @@ async def buy(reseller: Reseller, member: Member, service: str, country: str,
         raise SellError("duplicate")
     _members_buying.add(member.id)
     try:
-        return await _buy(reseller, member, service, str(country), shown_price)
+        return await _buy(reseller, member, service, str(country), shown_price, carrier or None)
     finally:
         _members_buying.discard(member.id)
 
@@ -450,6 +454,64 @@ def remembered_route(member_id: int) -> tuple[str, str, str, str] | None:
     return hit[1:]
 
 
+# ── the carrier of a number ──
+# A carrier's name as the API takes it on a purchase. A name that does not fit could not
+# be bought, nor carried on a button.
+_CARRIER_NAME = re.compile(r"[a-z0-9][a-z0-9_.+-]{0,31}")
+CARRIER_SEC = 6 * 3600          # a customer's choice for an app in a country is kept this long
+CARRIER_STOCK_TTL = 60
+_carrier: dict[tuple[int, str, str], tuple[float, str]] = {}
+_carrier_stock: dict[tuple[int, str, str], tuple[float, set[str]]] = {}
+
+
+def offered_carriers(reseller: Reseller, row: dict | None) -> list[str]:
+    """The carriers a customer of this shop may choose from for a country: its own
+    list, when the owner offers the choice and there is more than one."""
+    if not getattr(reseller, "carrier_on", None) or not row:
+        return []
+    ops = [x for x in (row.get("operators") or []) if isinstance(x, str) and _CARRIER_NAME.fullmatch(x)]
+    return ops if len(ops) > 1 else []
+
+
+def choose_carrier(member_id: int, service: str, country: str, carrier: str | None) -> None:
+    key = (member_id, str(service), str(country))
+    if carrier:
+        if len(_carrier) > 20000:
+            cutoff = time.monotonic() - CARRIER_SEC
+            for k in [k for k, v in _carrier.items() if v[0] < cutoff]:
+                _carrier.pop(k, None)
+        _carrier[key] = (time.monotonic(), carrier)
+    else:
+        _carrier.pop(key, None)
+
+
+def chosen_carrier(member_id: int, service: str, country: str) -> str | None:
+    key = (member_id, str(service), str(country))
+    hit = _carrier.get(key)
+    if hit is None or time.monotonic() - hit[0] > CARRIER_SEC:
+        _carrier.pop(key, None)
+        return None
+    return hit[1]
+
+
+async def carriers_in_stock(reseller: Reseller, service: str, country: str) -> set[str] | None:
+    """The carriers with a number for this app right now, or None when that cannot be
+    read (then no carrier is marked as empty)."""
+    key = (reseller.id, str(service), str(country))
+    hit = _carrier_stock.get(key)
+    if hit and time.monotonic() - hit[0] < CARRIER_STOCK_TTL:
+        return hit[1]
+    cli = client_for(reseller.id)
+    if cli is None:
+        return None
+    try:
+        got = set(await cli.operators(str(country), str(service)))
+    except NumberHubError:
+        return None
+    _carrier_stock[key] = (time.monotonic(), got)
+    return got
+
+
 CYCLE_NO_CODE = 30              # numbers in 24 h that ended with no code, when none got one
 CYCLE_MANY = 100                # ...or this many, when under CYCLE_PCT percent got one
 CYCLE_PCT = 3
@@ -478,7 +540,7 @@ async def _tell_owner_cycler(reseller: Reseller, member: Member, no_code: int, g
 
 
 async def _buy(reseller: Reseller, member: Member, service: str, country: str,
-               shown_price: Decimal | None) -> Order:
+               shown_price: Decimal | None, carrier: str | None = None) -> Order:
     no_code, got = await repo.number_outcomes(member.id, 24)
     if cycling(no_code, got):
         asyncio.ensure_future(_tell_owner_cycler(reseller, member, no_code, got))
@@ -508,9 +570,16 @@ async def _buy(reseller: Reseller, member: Member, service: str, country: str,
         raise SellError("price_changed", price)
     from app.catalog_ui import nice_name
     svc_name = nice_name(service, service_name(await services(reseller), service))
+    # The carrier named on the button that was tapped is bought only while the shop
+    # offers the choice and the country still lists it. Otherwise nothing is held: it
+    # is forgotten and the customer is told.
+    if carrier and carrier not in offered_carriers(reseller, row):
+        choose_carrier(member.id, service, country, None)
+        raise SellError("carrier_gone")
     values = dict(reseller_id=reseller.id, member_id=member.id, service=service, service_name=svc_name,
                   country=country, country_name=row.get("name"), country_iso=(row.get("flag") or None),
-                  member_price=price, markup_pct_at_buy=reseller.markup_pct, ceiling_at_buy=row["ceiling"])
+                  member_price=price, markup_pct_at_buy=reseller.markup_pct, ceiling_at_buy=row["ceiling"],
+                  carrier=carrier)
 
     async def repriced(exc: NumberHubError) -> Decimal:
         learn_ceiling(reseller.id, service, country, exc.data.get("price"))
@@ -518,8 +587,14 @@ async def _buy(reseller: Reseller, member: Member, service: str, country: str,
         # (the owner's rule or cap included), not the plain commission.
         return shop_price(reseller, await price_rules(reseller.id), service, country, dec(exc.data.get("price")))
 
-    order = await _backed_place(reseller, member, cli, values,
-                                lambda o: cli.buy(service, country, row["ceiling"], idempotency_key(o)), repriced)
+    try:
+        order = await _backed_place(reseller, member, cli, values,
+                                    lambda o: cli.buy(service, country, row["ceiling"], idempotency_key(o), carrier),
+                                    repriced)
+    except SellError as exc:
+        if exc.reason == "carrier_gone":
+            choose_carrier(member.id, service, country, None)
+        raise
     invalidate_prices(reseller.id)
     _resume.pop(member.id, None)        # bought: nothing to come back to
     return order
@@ -1518,7 +1593,8 @@ async def _recover_one(order: Order) -> None:
             elif order.kind == "esim":
                 nh = await cli.buy_esim(order.country, order.service, ceiling, idempotency_key(order))
             else:
-                nh = await cli.buy(order.service, order.country, ceiling, idempotency_key(order))
+                nh = await cli.buy(order.service, order.country, ceiling, idempotency_key(order),
+                                   getattr(order, "carrier", None))
         except TransportError:
             continue                    # still unclear: try again next sweep
         except NumberHubError as exc:
