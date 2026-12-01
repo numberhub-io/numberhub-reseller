@@ -1598,6 +1598,39 @@ def order_codes(order: Order) -> list[str]:
         return []
 
 
+async def no_code_message(reseller: Reseller, member: Member, order: Order):
+    """(text, buttons) for a number that ended without a code: NumberHub's own answer
+    to why (`why_no_code`, read once with GET /numbers/{id}) and up to two of the
+    countries it suggests that this shop sells, at this shop's price. Any failure,
+    a queued order that never got a number, or an answer without a reason gives the
+    plain refund message: this is an extra, never in the way of the refund."""
+    from app import texts
+    plain = (texts.refunded(member, order), None)
+    if getattr(order, "kind", "sms") != "sms" or not order.phone or not order.nh_id:
+        return plain
+    client = client_for(reseller.id)
+    if client is None:
+        return plain
+    try:
+        number = await asyncio.wait_for(client.number(int(order.nh_id)), 10)
+        why = number.get("why_no_code") if isinstance(number, dict) else None
+        if not isinstance(why, dict) or why.get("reason") not in texts.NO_CODE_REASONS:
+            return plain
+        try:
+            own = max(0, int(why.get("own_failures") or 0))
+        except (TypeError, ValueError):
+            own = 0
+        offered = [str(a.get("country")) for a in (why.get("alternatives") or []) if isinstance(a, dict)]
+        alts = []
+        if offered:
+            rows = {str(r["country"]): r for r in await countries(reseller, order.service)}
+            alts = [rows[c] for c in offered if c in rows and c != str(order.country)][:2]
+        return texts.no_code(member, order, why["reason"], own, alts)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("reseller %s: why-no-code for order %s not read: %s", reseller.id, order.id, exc)
+        return plain
+
+
 async def settle_order(order: Order | None, cancelling: bool = False) -> bool:
     if order is not None and getattr(order, "kind", "sms") == "rent":
         if order.settled != Order.UNSETTLED:
@@ -1757,7 +1790,8 @@ async def sync_reseller(reseller: Reseller) -> None:
         elif changed and before == "pending" and fresh.status == "waiting":
             await send(bot, member.telegram_id, texts.number_ready(member, fresh))
         elif changed and fresh.status in ("canceled", "expired") and not codes:
-            await send(bot, member.telegram_id, texts.refunded(member, fresh))
+            text, kb = await no_code_message(reseller, member, fresh)
+            await send(bot, member.telegram_id, text, kb)
         due = time.monotonic() - _last_card_edit.get(fresh.id, 0) >= CARD_TICK_SEC
         if (fresh.kind == "rent" and fresh.settled != Order.UNSETTLED) or fresh.kind == "esim":
             due = False                 # nothing counts down on these: redrawn only when something changes

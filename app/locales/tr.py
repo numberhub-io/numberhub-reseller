@@ -246,4 +246,12 @@ T = {
     'email_type_prompt': '✍️ Sitenin adresini şimdi buraya, sohbete yazın, örneğin example.com.',
     'confirm_short': '⚠️ Satın almak için <b>{amount}</b> daha gerekiyor.',
     'menu_promise': '✅ Yalnızca kodunuz geldiğinde ödersiniz. Kod yoksa ücret yok.',
+    # a number with no code: why, and where to try (NumberHub's why_no_code)
+    "nc_route_weak": "📉 {country} numaralarına şu anda <b>{service}</b> kodu nadiren geliyor. Bu sizin hatanız değil, numaranın da değil: bu hat artık bu uygulama için iyi çalışmıyor.",
+    "nc_app_blocks": "🛡 <b>{service}</b> birçok sanal numarayı engelliyor, bu yüzden ülke hangisi olursa olsun bazı numaralara kod hiç gelmiyor. Hâlâ çalıştığı bir ülkeyi seçmek şansınızı artırır.",
+    "nc_unlucky": "🎲 {country} genelde <b>{service}</b> için iyi çalışır; yalnızca bu numaraya kod gelmedi. Tekrar denemek çoğu zaman işe yarar.",
+    "nc_unknown": "ℹ️ Bazen bir numaraya kod hiç gelmez: uygulama numarayı reddedebilir ya da mesaj yolda kaybolabilir. Şu anda kodları iyi ulaştıran bir ülke size en iyi şansı verir.",
+    "nc_own_run": "🧭 {country} üzerinden <b>{service}</b> için aldığınız son numaralara kod gelmedi (art arda {n}). Böyle bir seriden sonra başka bir ülke, aynı ülkeyi yeniden denemekten daha iyi sonuç verir.",
+    "nc_try": "👇 Şu anda <b>{service}</b> için en iyi çalışanlar:",
+    "btn_nc_all": "🌍 Tüm ülkeler",
 }

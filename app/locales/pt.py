@@ -246,4 +246,12 @@ T = {
     'email_type_prompt': '✍️ Digite agora o endereço do site, aqui no chat, por exemplo example.com.',
     'confirm_short': '⚠️ Faltam <b>{amount}</b> para comprar.',
     'menu_promise': '✅ Você só paga quando o código chega. Sem código, sem cobrança.',
+    # a number with no code: why, and where to try (NumberHub's why_no_code)
+    "nc_route_weak": "📉 No momento, números de {country} raramente recebem código para <b>{service}</b>. Não é culpa sua, nem é só este número: esta rota deixou de funcionar bem para este app.",
+    "nc_app_blocks": "🛡 <b>{service}</b> bloqueia muitos números virtuais, então alguns nunca recebem código, seja qual for o país. Escolher um país onde ainda funciona aumenta suas chances.",
+    "nc_unlucky": "🎲 {country} costuma funcionar para <b>{service}</b>; só este número não recebeu o código. Tentar de novo muitas vezes resolve.",
+    "nc_unknown": "ℹ️ Às vezes um número nunca recebe o código: o app pode recusar o número, ou a mensagem pode se perder no caminho. Um país que está entregando bem agora é a sua melhor chance.",
+    "nc_own_run": "🧭 Seus últimos números de {country} para <b>{service}</b> não receberam código ({n} seguidos). Depois de uma sequência assim, outro país funciona melhor do que tentar o mesmo de novo.",
+    "nc_try": "👇 Entregando melhor para <b>{service}</b> agora:",
+    "btn_nc_all": "🌍 Todos os países",
 }

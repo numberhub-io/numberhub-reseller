@@ -408,6 +408,37 @@ def flash_hint(lang: str, code: str) -> str:
     return t(lang, "code_flash", last6=digits[-6:], last4=digits[-4:])
 
 
+NO_CODE_REASONS = ("route_weak", "app_blocks", "unlucky", "unknown")
+
+
+def no_code(member: Member, order: Order, reason: str | None, own_failures: int = 0,
+            alts: list[dict] | None = None) -> tuple[str, InlineKeyboardMarkup | None]:
+    """The refund message of a number that got no code, with NumberHub's answer to
+    why (`why_no_code` on GET /numbers/{id}) and up to two countries this shop sells
+    for the same app (`alts`: this shop's own country rows, its own prices). From
+    three of the customer's own numbers in a row without a code there (`own_failures`)
+    the answer is about them. Without a known reason it is the plain refund message."""
+    lang = member.language or "en"
+    base = refunded(member, order)
+    if reason not in NO_CODE_REASONS:
+        return base, None
+    service = esc(order.service_name or order.service)
+    place = f"{flag(order.country_iso) if order.country_iso else '🌍'} {esc(order.country_name or order.country)}"
+    why = (t(lang, "nc_own_run", service=service, country=place, n=int(own_failures))
+           if own_failures and reason in ("unlucky", "unknown")
+           else t(lang, f"nc_{reason}", service=service, country=place))
+    text = f"{base}\n\n{why}"
+    kb = InlineKeyboardBuilder()
+    for row in (alts or [])[:2]:
+        text_btn = f"{flag(row.get('flag'))} {row.get('name') or row['country']} · {money(row['member_price'])}"
+        kb.button(text=text_btn, callback_data=Cty(code=order.service, cc=str(row["country"])))
+    if alts:
+        text += "\n\n" + t(lang, "nc_try", service=service)
+    kb.button(text=t(lang, "btn_nc_all"), callback_data=Svc(code=order.service))
+    kb.adjust(1)
+    return text, kb.as_markup()
+
+
 def code_arrived(member: Member, order: Order, code: str) -> str:
     lang = member.language or "en"
     text = t(lang, "msg_code", code=esc(code), service=esc(order.service_name or order.service),

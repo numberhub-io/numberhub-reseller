@@ -255,4 +255,12 @@ T = {
     'email_type_prompt': "✍️ Type the website's address now, here in the chat, for example example.com.",
     'confirm_short': '⚠️ You need <b>{amount}</b> more to buy it.',
     'menu_promise': '✅ You pay only when your code arrives. No code, no charge.',
+    # a number with no code: why, and where to try (NumberHub's why_no_code)
+    "nc_route_weak": "📉 Numbers from {country} rarely get a code for <b>{service}</b> right now. It isn't your fault, and it isn't the number: this route has stopped working well for this app.",
+    "nc_app_blocks": "🛡 <b>{service}</b> blocks many virtual numbers, so some never get a code, whatever the country. Picking a country where it still works raises your chances.",
+    "nc_unlucky": "🎲 {country} usually works for <b>{service}</b>; this one number just didn't get the code. Trying again often works.",
+    "nc_unknown": "ℹ️ Sometimes a number never gets the code: the app can refuse a number, or the message can get lost on the way. A country that is delivering well right now gives you the best chance.",
+    "nc_own_run": "🧭 Your last numbers from {country} for <b>{service}</b> got no code ({n} in a row). After a run like this, another country works better than trying the same one again.",
+    "nc_try": "👇 Delivering best for <b>{service}</b> right now:",
+    "btn_nc_all": "🌍 All countries",
 }
