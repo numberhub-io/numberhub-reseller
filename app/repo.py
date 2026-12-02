@@ -520,6 +520,16 @@ async def unsettled_ended(limit: int = 200) -> list[Order]:
         return list((await s.execute(q)).scalars())
 
 
+async def bought_through(reseller_id: int, key_fp: str) -> Order | None:
+    """The shop's latest order that the key with this mark bought and whose id at the
+    API is known: something only the account behind that key can read."""
+    async with session_factory() as s:
+        q = (select(Order).where(Order.reseller_id == reseller_id, Order.key_fp == key_fp,
+                                 Order.nh_id.is_not(None))
+             .order_by(Order.created_at.desc()).limit(1))
+        return (await s.execute(q)).scalars().first()
+
+
 async def stale_buying(older_than_sec: int = 300) -> list[Order]:
     """BUYING rows whose purchase call never finished (crash mid-request)."""
     async with session_factory() as s:

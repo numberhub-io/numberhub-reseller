@@ -25,6 +25,7 @@ class FakeNumberHub:
 
     def __init__(self, key: str = "nh_live_testkey_0123456789abcdef", wallet: str = "50.00"):
         self.key = key
+        self.more_keys: set[str] = set()             # further keys of this same account
         self.wallet = Decimal(wallet)
         self.held = Decimal("0")
         self.orders: dict[int, dict] = {}
@@ -268,7 +269,8 @@ class FakeNumberHub:
         if self.rate_limit_next > 0:
             self.rate_limit_next -= 1
             return self._json(429, {"error": "rate_limited"})
-        if request.headers.get("authorization") != f"Bearer {self.key}" or self.reject_key:
+        sent_key = (request.headers.get("authorization") or "").removeprefix("Bearer ")
+        if sent_key not in {self.key, *self.more_keys} or self.reject_key:
             return self._json(401, {"error": "invalid_api_key"})
         need = self._scope(request.method, path)
         if need not in self.scopes:

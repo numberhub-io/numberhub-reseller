@@ -5798,8 +5798,9 @@ async def test_recovery_keeps_to_its_key():
     key was replaced meanwhile, those bytes through the new key may reach another account,
     which has never seen them: a second purchase. So the order remembers which key sent it
     and is asked again only through that one."""
-    print("recovery asks again only through the key that sent the purchase")
+    print("recovery asks again only through the key that sent the purchase, or another key of its account")
     from app import repo as _r
+    from app import texts
     api = FakeNumberHub()
     r = await make_reseller(api, owner=5491, bot_id=91301)
     m = await member(r, 99701, "5.00")
@@ -5820,19 +5821,56 @@ async def test_recovery_keeps_to_its_key():
     selling.set_client(r.id, another.client())
     orig = _r.stale_buying
     _r.stale_buying = lambda older_than_sec=60: orig(older_than_sec=0)
+    told, real_warn = [], selling.warn_owner
+
+    async def heard(shop, reason):
+        told.append((shop.id, reason))
+    selling.warn_owner = heard
+    selling._same_account_known.clear()
     try:
         await selling.recover_buying()
         await selling.recover_buying()
+        await asyncio.sleep(0.05)
         still = await repo.get_order(stuck[0].id)
-        check("with another key on the shop it is NOT asked again: nothing is bought on the other account, the order and its hold wait",
+        check("with another key on the shop, and nothing to tell its account by, it is NOT asked again: nothing is bought "
+              "on the other account, the order and its hold wait",
               still.status == Order.BUYING and not another.orders and len(api.orders) == bought
               and (await repo.get_member(m.id)).held == stuck[0].member_price, f"{still.status} {len(another.orders)}")
-        selling.set_client(r.id, api.client())      # the first key again (a new client, the same key)
+        check("...and the owner is told why it waits, once however often the round comes by",
+              told == [(r.id, "key_changed")] and "API key was changed" in texts.owner_alert("key_changed"), str(told))
+        # Something the first key bought, to tell an account by: only its own account can read it.
+        selling.set_client(r.id, api.client())
+        api.lose_replies = 3
+        try:
+            await selling.buy(r, m, "wa", "6", None)
+        except SellError:
+            pass
+        api.lose_replies = 0
+        second_stuck = [x for x in await repo.member_orders(m.id, 5)
+                        if x.status == Order.BUYING and x.id != stuck[0].id]
+        witness = await selling.buy(r, m, "tg", "187", None)
+        bought = len(api.orders)
+        selling.set_client(r.id, another.client())
         await selling.recover_buying()
-        rec = await repo.get_order(stuck[0].id)
-        check("with its own key back it is asked again and linked to the ONE number that was bought",
-              rec.status == "waiting" and rec.nh_id in api.orders and len(api.orders) == bought and not another.orders,
-              f"{rec.status} {len(api.orders)} {bought}")
+        check("a key of ANOTHER account cannot read that order: the lost purchases still wait, nothing is bought there",
+              (await repo.get_order(stuck[0].id)).status == Order.BUYING and len(second_stuck) == 1
+              and (await repo.get_order(second_stuck[0].id)).status == Order.BUYING
+              and not another.orders and len(api.orders) == bought
+              and selling._same_account_known.get((r.id, first.fingerprint, another.client().fingerprint)) is False,
+              str(selling._same_account_known))
+        new_key = "nh_live_same_account_new_key_0123456789"
+        api.more_keys.add(new_key)                   # the owner made a new key on the SAME account
+        selling.set_client(r.id, api.client(new_key))
+        await selling.recover_buying()
+        rec, rec2 = await repo.get_order(stuck[0].id), await repo.get_order(second_stuck[0].id)
+        check("a NEW key of the SAME account reads it, so the lost purchases are asked again through it and each is "
+              "linked to the ONE number that was bought (the API remembers a purchase by account)",
+              rec.status == "waiting" and rec2.status == "waiting" and rec.nh_id in api.orders
+              and rec2.nh_id in api.orders and rec.nh_id != rec2.nh_id and len(api.orders) == bought
+              and not another.orders, f"{rec.status} {rec2.status} {len(api.orders)} {bought}")
+        check("...the owner was told once for each purchase that waited (the real notice is also held to one an hour "
+              "per shop), and not again when they were asked after all", told == [(r.id, "key_changed")] * 2, str(told))
+        await selling.cancel(r, await repo.get_member(m.id), witness.id)
         # an order from before the mark existed is asked again as it always was
         api.lose_replies = 3
         try:
@@ -5851,6 +5889,7 @@ async def test_recovery_keeps_to_its_key():
               (await repo.get_order(old.id)).status == "waiting")
     finally:
         _r.stale_buying = orig
+        selling.warn_owner = real_warn
     for o in await repo.member_orders(m.id, 5):
         if o.status == "waiting":
             await selling.cancel(r, await repo.get_member(m.id), o.id)

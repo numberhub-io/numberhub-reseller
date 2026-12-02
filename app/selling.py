@@ -1547,6 +1547,35 @@ def _age_sec(order: Order) -> float:
 
 
 _other_key_told: set[int] = set()
+_same_account_known: dict[tuple[int, str, str], bool] = {}
+
+
+async def _same_account(reseller_id: int, sent_by: str, cli: NumberHub) -> bool | None:
+    """Whether the shop's key of today belongs to the account whose key (mark
+    ``sent_by``) sent a purchase. A key says nothing about its account, but an order
+    does: one that the earlier key bought is readable only by its own account.
+
+    True: such an order was read through today's key. False: it answered "not found",
+    or the shop has no such order to ask about, so the account is not known and the
+    safe answer is no. None: the question could not be asked now (no answer, a limit,
+    a key problem): ask again next round."""
+    mark = (reseller_id, sent_by, getattr(cli, "fingerprint", "") or "")
+    if mark in _same_account_known:
+        return _same_account_known[mark]
+    witness = await repo.bought_through(reseller_id, sent_by)
+    if witness is None:
+        return False
+    try:
+        await cli.order_of(witness.nh_id, witness.kind or "sms")
+    except NumberHubError as exc:
+        if exc.status != 404:
+            return None
+        _same_account_known[mark] = False
+        return False
+    except Exception:  # noqa: BLE001
+        return None
+    _same_account_known[mark] = True
+    return True
 
 
 async def recover_buying() -> None:
@@ -1583,16 +1612,23 @@ async def _recover_one(order: Order) -> None:
             continue
         sent_by = getattr(order, "key_fp", None)
         if sent_by and getattr(cli, "fingerprint", None) != sent_by:
-            # The shop's key was replaced since this purchase went out. The request
-            # bytes would be the same, but the account that remembers the first try
-            # might not be: through another account this is a second purchase. Left
-            # alone; it is given up at the usual age, and a number that was bought
-            # after all is found by the sweep for numbers no order owns.
-            if order.id not in _other_key_told:
-                _other_key_told.add(order.id)
-                log.warning("order %s: its purchase was sent with another key than the shop has now; "
-                            "not asked again", order.id)
-            continue
+            # The shop's key was replaced since this purchase went out. The API remembers
+            # a purchase by ACCOUNT: a new key of the same account gets the first try's
+            # answer, and through another account the same bytes are a second purchase.
+            same = await _same_account(order.reseller_id, sent_by, cli)
+            if same is None:
+                continue                # the question could not be asked just now: next round
+            if not same:
+                # Left alone: the customer's hold stays until the usual give-up age and
+                # is then released. Nothing here can find a number that was bought
+                # after all (the sweep for numbers no order owns only releases ids this
+                # platform already knows), so the owner is told, once.
+                if order.id not in _other_key_told:
+                    _other_key_told.add(order.id)
+                    log.warning("order %s: its purchase was sent with another key than the shop has now, "
+                                "and the two are not known to be one account; not asked again", order.id)
+                    asyncio.ensure_future(warn_owner(reseller, "key_changed"))
+                continue
         # The replay needs the SAME request body: the ceiling stored at purchase.
         # Orders from before it was stored get it back from the member price
         # (ceil(c*k)/k floored to cents == c), true while prices were commission-only.
