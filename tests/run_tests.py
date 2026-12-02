@@ -5857,9 +5857,13 @@ async def test_recovery_keeps_to_its_key():
             selling.send_ex, runtime.bot_for = real_send_ex, real_bot_for
         check("...the notice is remembered on the order only once Telegram took it: a send that failed is tried again, "
               "and a restart does not send it a second time",
-              not_yet and (await repo.get_order(stuck[0].id)).owner_told == 1 and notices == [5491, 5491],
-              f"{not_yet} {notices}")
-        selling._other_key_told.add(stuck[0].id)
+              not_yet and (await repo.get_order(stuck[0].id)).owner_told == 1 and notices == [5491, 5491]
+              and stuck[0].id not in selling._other_key_told, f"{not_yet} {notices}")
+        heard_before = len(told)
+        await selling.recover_buying()
+        await asyncio.sleep(0.05)
+        check("...and once it is remembered on the order, a later round does not tell the owner again",
+              len(told) == heard_before, str(told))
         check("a proxy package is named with its size once",
               selling.waiting_purchase(_NS(kind="proxy", service="proxy", service_name="5 GB", country="5",
                                            country_name="5 GB", created_at=None)) == ("Proxy data, 5 GB", "at an unknown time"))

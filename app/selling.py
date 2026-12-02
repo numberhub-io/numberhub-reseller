@@ -1579,10 +1579,12 @@ async def _tell_owner_key_changed(reseller: Reseller, order: Order) -> None:
                                     texts.owner_alert("key_changed").format(id=order.id, what=what, when=when))
             if outcome in ("ok", "gone"):
                 await repo.mark_owner_told(order.id)
-                return
     except Exception:  # noqa: BLE001
         log.exception("order %s: the owner could not be told that it waits", order.id)
-    _other_key_told.discard(order.id)
+    finally:
+        # The set only covers a send under way. Told: the order itself says so from
+        # now on. Not told: the next round tries again.
+        _other_key_told.discard(order.id)
 
 
 async def _same_account(reseller_id: int, sent_by: str, cli: NumberHub) -> bool | None:
