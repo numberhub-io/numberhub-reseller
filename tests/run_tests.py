@@ -5821,11 +5821,11 @@ async def test_recovery_keeps_to_its_key():
     selling.set_client(r.id, another.client())
     orig = _r.stale_buying
     _r.stale_buying = lambda older_than_sec=60: orig(older_than_sec=0)
-    told, real_warn = [], selling.warn_owner
+    told, real_tell = [], selling._tell_owner_key_changed
 
-    async def heard(shop, reason):
-        told.append((shop.id, reason))
-    selling.warn_owner = heard
+    async def heard(shop, order):
+        told.append((shop.id, order.id))
+    selling._tell_owner_key_changed = heard
     selling._same_account_known.clear()
     try:
         await selling.recover_buying()
@@ -5836,8 +5836,15 @@ async def test_recovery_keeps_to_its_key():
               "on the other account, the order and its hold wait",
               still.status == Order.BUYING and not another.orders and len(api.orders) == bought
               and (await repo.get_member(m.id)).held == stuck[0].member_price, f"{still.status} {len(another.orders)}")
+        what, when = selling.waiting_purchase(stuck[0])
+        notice = texts.owner_alert("key_changed").format(id=stuck[0].id, what=what, when=when)
         check("...and the owner is told why it waits, once however often the round comes by",
-              told == [(r.id, "key_changed")] and "API key was changed" in texts.owner_alert("key_changed"), str(told))
+              told == [(r.id, stuck[0].id)], str(told))
+        check("...the notice names the order, what was bought and when, calls a like order in the other account a "
+              "possible match, and promises the release only if it stays unanswered",
+              f"Order #{stuck[0].id}" in notice and "A number for" in notice and "USA" in notice
+              and stuck[0].created_at.strftime("%Y-%m-%d %H:%M") in notice and "may be this purchase" in notice
+              and "If it stays unanswered" in notice and "{" not in notice, notice)
         # Something the first key bought, to tell an account by: only its own account can read it.
         selling.set_client(r.id, api.client())
         api.lose_replies = 3
@@ -5868,8 +5875,8 @@ async def test_recovery_keeps_to_its_key():
               rec.status == "waiting" and rec2.status == "waiting" and rec.nh_id in api.orders
               and rec2.nh_id in api.orders and rec.nh_id != rec2.nh_id and len(api.orders) == bought
               and not another.orders, f"{rec.status} {rec2.status} {len(api.orders)} {bought}")
-        check("...the owner was told once for each purchase that waited (the real notice is also held to one an hour "
-              "per shop), and not again when they were asked after all", told == [(r.id, "key_changed")] * 2, str(told))
+        check("...the owner was told once for each purchase that waited, and not again when they were asked after all",
+              told == [(r.id, stuck[0].id), (r.id, second_stuck[0].id)], str(told))
         await selling.cancel(r, await repo.get_member(m.id), witness.id)
         # an order from before the mark existed is asked again as it always was
         api.lose_replies = 3
@@ -5889,7 +5896,7 @@ async def test_recovery_keeps_to_its_key():
               (await repo.get_order(old.id)).status == "waiting")
     finally:
         _r.stale_buying = orig
-        selling.warn_owner = real_warn
+        selling._tell_owner_key_changed = real_tell
     for o in await repo.member_orders(m.id, 5):
         if o.status == "waiting":
             await selling.cancel(r, await repo.get_member(m.id), o.id)

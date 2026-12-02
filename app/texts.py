@@ -539,12 +539,12 @@ OWNER_ALERTS = {
                       "numbers for ALL your customers when that falls too low. This keeps one customer from "
                       "using that up. Nothing was charged to them, and it lifts by itself as the day passes: "
                       "you do not need to do anything. Email codes and proxy data still work for them."),
-    "key_changed": ("⚠️ <b>A purchase that was sent before your shop's API key was changed got no clear "
-                    "answer.</b>\nIt is not asked again through the new key, because it cannot be shown that "
-                    "both keys belong to the same NumberHub account: on another account that would buy a second "
-                    "time. Your customer's money for it stays reserved for up to 20 hours and is then given back "
-                    "to them. If an order from that minute shows in the NumberHub account of the earlier key, it "
-                    "was bought after all."),
+    "key_changed": ("⚠️ <b>Order #{id} got no clear answer, and your shop's API key was changed after it was "
+                    "sent.</b>\n{what}, sent {when} UTC.\nIt is not asked again through the new key, because it "
+                    "cannot be shown that both keys belong to the same NumberHub account: on another account that "
+                    "would buy a second time. If it stays unanswered, the money your customer has reserved for it "
+                    "is released 20 hours after the purchase. An order for the same thing at that time in the "
+                    "NumberHub account of the earlier key may be this purchase."),
     "route_cap": ("⚠️ <b>A customer could not buy: your NumberHub account has the most open orders it "
                   "may have for one app and country</b> (all your shops count together). It frees up "
                   "as those orders finish."),

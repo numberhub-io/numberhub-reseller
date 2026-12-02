@@ -1550,6 +1550,32 @@ _other_key_told: set[int] = set()
 _same_account_known: dict[tuple[int, str, str], bool] = {}
 
 
+def waiting_purchase(order: Order) -> tuple[str, str]:
+    """(what was bought, when it was sent) for an owner's notice about one purchase."""
+    from app import texts
+    kind = order.kind or "sms"
+    name = texts.esc(order.service_name or order.service or "")
+    place = texts.esc(order.country_name or order.country or "")
+    what = {"email": f"A mailbox for {name} ({place})",
+            "proxy": f"Proxy data, {place} GB",
+            "esim": f"An eSIM, {name}",
+            "rent": f"A rented number, {name}, {place}"}.get(kind, f"A number for {name}, {place}")
+    sent = order.created_at
+    when = sent.strftime("%Y-%m-%d %H:%M") if sent is not None else "at an unknown time"
+    return what, when
+
+
+async def _tell_owner_key_changed(reseller: Reseller, order: Order) -> None:
+    """Once per purchase (the caller sees to that), in the owner's own bot: which order
+    waits, what it was and when, so it can be told from the shop's other orders."""
+    from app import runtime, texts
+    bot = runtime.bot_for(reseller.id)
+    if bot is not None:
+        what, when = waiting_purchase(order)
+        await send(bot, reseller.owner_id,
+                   texts.owner_alert("key_changed").format(id=order.id, what=what, when=when))
+
+
 async def _same_account(reseller_id: int, sent_by: str, cli: NumberHub) -> bool | None:
     """Whether the shop's key of today belongs to the account whose key (mark
     ``sent_by``) sent a purchase. A key says nothing about its account, but an order
@@ -1627,7 +1653,7 @@ async def _recover_one(order: Order) -> None:
                     _other_key_told.add(order.id)
                     log.warning("order %s: its purchase was sent with another key than the shop has now, "
                                 "and the two are not known to be one account; not asked again", order.id)
-                    asyncio.ensure_future(warn_owner(reseller, "key_changed"))
+                    asyncio.ensure_future(_tell_owner_key_changed(reseller, order))
                 continue
         # The replay needs the SAME request body: the ceiling stored at purchase.
         # Orders from before it was stored get it back from the member price
