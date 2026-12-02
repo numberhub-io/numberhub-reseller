@@ -1557,7 +1557,7 @@ def waiting_purchase(order: Order) -> tuple[str, str]:
     name = texts.esc(order.service_name or order.service or "")
     place = texts.esc(order.country_name or order.country or "")
     what = {"email": f"A mailbox for {name} ({place})",
-            "proxy": f"Proxy data, {place} GB",
+            "proxy": f"Proxy data, {place}",            # its name is its size already ("5 GB")
             "esim": f"An eSIM, {name}",
             "rent": f"A rented number, {name}, {place}"}.get(kind, f"A number for {name}, {place}")
     sent = order.created_at
@@ -1566,14 +1566,23 @@ def waiting_purchase(order: Order) -> tuple[str, str]:
 
 
 async def _tell_owner_key_changed(reseller: Reseller, order: Order) -> None:
-    """Once per purchase (the caller sees to that), in the owner's own bot: which order
-    waits, what it was and when, so it can be told from the shop's other orders."""
+    """Once per purchase, in the owner's own bot: which order waits, what it was and
+    when, so it can be told from the shop's other orders. It is marked on the order
+    once Telegram took it (or said the owner cannot be reached at all), so a restart
+    does not send it again; anything else is tried again on a later round."""
     from app import runtime, texts
-    bot = runtime.bot_for(reseller.id)
-    if bot is not None:
-        what, when = waiting_purchase(order)
-        await send(bot, reseller.owner_id,
-                   texts.owner_alert("key_changed").format(id=order.id, what=what, when=when))
+    try:
+        bot = runtime.bot_for(reseller.id)
+        if bot is not None:
+            what, when = waiting_purchase(order)
+            outcome = await send_ex(bot, reseller.owner_id,
+                                    texts.owner_alert("key_changed").format(id=order.id, what=what, when=when))
+            if outcome in ("ok", "gone"):
+                await repo.mark_owner_told(order.id)
+                return
+    except Exception:  # noqa: BLE001
+        log.exception("order %s: the owner could not be told that it waits", order.id)
+    _other_key_told.discard(order.id)
 
 
 async def _same_account(reseller_id: int, sent_by: str, cli: NumberHub) -> bool | None:
@@ -1649,8 +1658,8 @@ async def _recover_one(order: Order) -> None:
                 # is then released. Nothing here can find a number that was bought
                 # after all (the sweep for numbers no order owns only releases ids this
                 # platform already knows), so the owner is told, once.
-                if order.id not in _other_key_told:
-                    _other_key_told.add(order.id)
+                if not getattr(order, "owner_told", None) and order.id not in _other_key_told:
+                    _other_key_told.add(order.id)       # being told now; taken out again if it is not delivered
                     log.warning("order %s: its purchase was sent with another key than the shop has now, "
                                 "and the two are not known to be one account; not asked again", order.id)
                     asyncio.ensure_future(_tell_owner_key_changed(reseller, order))

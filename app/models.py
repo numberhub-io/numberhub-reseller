@@ -244,6 +244,10 @@ class Order(Base):
     # the key can be read from it). A purchase whose reply was lost is asked again only
     # through the same key: through another one it would be a new purchase.
     key_fp: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # 1 once the owner has been told that this purchase waits because the shop's key was
+    # changed after it was sent (selling._tell_owner_key_changed): told once per order,
+    # also across a restart.
+    owner_told: Mapped[int | None] = mapped_column(Integer, nullable=True)
     member_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     # The markup in force when bought: the purchase request (and its replay after a
     # lost reply) is rebuilt from it, not from today's setting.

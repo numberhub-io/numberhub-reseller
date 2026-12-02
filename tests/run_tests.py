@@ -5840,6 +5840,29 @@ async def test_recovery_keeps_to_its_key():
         notice = texts.owner_alert("key_changed").format(id=stuck[0].id, what=what, when=when)
         check("...and the owner is told why it waits, once however often the round comes by",
               told == [(r.id, stuck[0].id)], str(told))
+        from types import SimpleNamespace as _NS
+        real_send_ex, real_bot_for, outcome, notices = selling.send_ex, runtime.bot_for, ["retry"], []
+
+        async def telegram(bot, chat_id, text, reply_markup=None):
+            notices.append(chat_id)
+            return outcome[0]
+        selling.send_ex, runtime.bot_for = telegram, lambda rid: object()
+        try:
+            await real_tell(r, stuck[0])
+            not_yet = (not (await repo.get_order(stuck[0].id)).owner_told
+                       and stuck[0].id not in selling._other_key_told)
+            outcome[0] = "ok"
+            await real_tell(r, stuck[0])
+        finally:
+            selling.send_ex, runtime.bot_for = real_send_ex, real_bot_for
+        check("...the notice is remembered on the order only once Telegram took it: a send that failed is tried again, "
+              "and a restart does not send it a second time",
+              not_yet and (await repo.get_order(stuck[0].id)).owner_told == 1 and notices == [5491, 5491],
+              f"{not_yet} {notices}")
+        selling._other_key_told.add(stuck[0].id)
+        check("a proxy package is named with its size once",
+              selling.waiting_purchase(_NS(kind="proxy", service="proxy", service_name="5 GB", country="5",
+                                           country_name="5 GB", created_at=None)) == ("Proxy data, 5 GB", "at an unknown time"))
         check("...the notice names the order, what was bought and when, calls a like order in the other account a "
               "possible match, and promises the release only if it stays unanswered",
               f"Order #{stuck[0].id}" in notice and "A number for" in notice and "USA" in notice

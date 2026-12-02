@@ -520,6 +520,12 @@ async def unsettled_ended(limit: int = 200) -> list[Order]:
         return list((await s.execute(q)).scalars())
 
 
+async def mark_owner_told(order_id: int) -> None:
+    async with session_factory() as s:
+        await s.execute(update(Order).where(Order.id == order_id).values(owner_told=1))
+        await s.commit()
+
+
 async def bought_through(reseller_id: int, key_fp: str) -> Order | None:
     """The shop's latest order that the key with this mark bought and whose id at the
     API is known: something only the account behind that key can read."""
