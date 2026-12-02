@@ -7,6 +7,7 @@ Money comes back as 2-dp strings; errors as {"error": code, ...}.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import json
 import logging
@@ -133,16 +134,37 @@ async def paced(*paces) -> float:
 API_PACE = Pace(settings.numberhub_api_per_sec, settings.numberhub_api_burst)
 
 
+def key_fingerprint(api_key: str) -> str:
+    """A short mark of an API key that says nothing about the key itself: which
+    credential a pace belongs to, and which one sent a purchase."""
+    return hashlib.sha256((api_key or "").encode()).hexdigest()[:16]
+
+
+# One pace per credential and API address, shared by every client that uses it. A pace
+# per client let two shops on one key, or a shop and the client that checks a pasted
+# key, each spend the key's whole allowance of 60 calls in 10 seconds.
+_KEY_PACES: dict[tuple[str, str], Pace] = {}
+
+
+def key_pace(base: str, api_key: str) -> Pace:
+    mark = (base, key_fingerprint(api_key))
+    pace = _KEY_PACES.get(mark)
+    if pace is None:
+        pace = _KEY_PACES[mark] = Pace(settings.numberhub_key_per_sec, settings.numberhub_key_burst)
+    return pace
+
+
 class NumberHub:
     def __init__(self, api_key: str, base: str | None = None, http: httpx.AsyncClient | None = None):
         self._key = api_key
         self._base = (base or settings.numberhub_api).rstrip("/")
         self._http = http or httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10))
         self._own_http = http is None
+        self.fingerprint = key_fingerprint(api_key)
         # This key's own limit (60 calls in any 10 seconds), next to the address's.
         # A round of deposit checks on a shop with many open deposits, with its order
         # reads and its customers' taps beside it, went over it a few times a day.
-        self._pace = Pace(settings.numberhub_key_per_sec, settings.numberhub_key_burst)
+        self._pace = key_pace(self._base, api_key)
 
     async def close(self) -> None:
         if self._own_http:

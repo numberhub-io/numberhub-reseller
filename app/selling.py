@@ -607,6 +607,8 @@ async def _backed_place(reseller: Reseller, member: Member, cli, values: dict, p
     owner, through to NumberHub's answer, so several at once cannot each see the
     same free money."""
     price, ceiling = values["member_price"], values["ceiling_at_buy"]
+    # Which key sends this purchase: recovery asks again through that key only.
+    values = {**values, "key_fp": getattr(cli, "fingerprint", None)}
     fresh = await repo.get_member(member.id) or member
     hand = min(price, by_hand_part(fresh, price))
     # Nothing to protect while no customer of this owner holds paid-in money: then
@@ -1544,6 +1546,9 @@ def _age_sec(order: Order) -> float:
     return (dt.datetime.now(dt.timezone.utc) - created).total_seconds()
 
 
+_other_key_told: set[int] = set()
+
+
 async def recover_buying() -> None:
     """Finish purchases whose reply was lost or unclear (crash, timeout, 429):
     ask again with the same Idempotency-Key — NumberHub replays the original
@@ -1575,6 +1580,18 @@ async def _recover_one(order: Order) -> None:
         reseller = await repo.get_reseller(order.reseller_id)
         cli = client_for(order.reseller_id)
         if reseller is None or cli is None:
+            continue
+        sent_by = getattr(order, "key_fp", None)
+        if sent_by and getattr(cli, "fingerprint", None) != sent_by:
+            # The shop's key was replaced since this purchase went out. The request
+            # bytes would be the same, but the account that remembers the first try
+            # might not be: through another account this is a second purchase. Left
+            # alone; it is given up at the usual age, and a number that was bought
+            # after all is found by the sweep for numbers no order owns.
+            if order.id not in _other_key_told:
+                _other_key_told.add(order.id)
+                log.warning("order %s: its purchase was sent with another key than the shop has now; "
+                            "not asked again", order.id)
             continue
         # The replay needs the SAME request body: the ceiling stored at purchase.
         # Orders from before it was stored get it back from the member price

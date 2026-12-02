@@ -240,6 +240,10 @@ class Order(Base):
     # The carrier the customer asked for (None = any). It is part of the purchase
     # request, so a replay after a lost reply must send it again, byte for byte.
     carrier: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # A mark of the API key that sent the purchase (numberhub.key_fingerprint; nothing of
+    # the key can be read from it). A purchase whose reply was lost is asked again only
+    # through the same key: through another one it would be a new purchase.
+    key_fp: Mapped[str | None] = mapped_column(String(16), nullable=True)
     member_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     # The markup in force when bought: the purchase request (and its replay after a
     # lost reply) is rebuilt from it, not from today's setting.

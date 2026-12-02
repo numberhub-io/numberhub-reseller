@@ -65,6 +65,7 @@ _ADDED_COLUMNS = (
     ("resellers", "hide_empty", "INTEGER"),
     ("resellers", "carrier_on", "INTEGER"),
     ("orders", "carrier", "VARCHAR(64)"),
+    ("orders", "key_fp", "VARCHAR(16)"),
 )
 # Run once, right after its column is added: what each customer paid in and still
 # holds, as it was estimated until then (the smaller of the balance and everything

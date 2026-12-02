@@ -5767,10 +5767,15 @@ async def test_api_pace():
         mine = client._pace = Count()
         await client.balance()
         await client.services()
-        other = FakeNumberHub().client()
-        check("...and through the pace of its own key, which no other shop's client shares",
+        same = FakeNumberHub().client()
+        other = FakeNumberHub(key="nh_live_another_key_0123456789abcdef").client()
+        check("...and through the pace of its key: every client of one key shares it, another key has its own",
               mine.n == 2 and numberhub.API_PACE.n == 4 and isinstance(other._pace, Pace)
-              and other._pace is not FakeNumberHub().client()._pace, mine.n)
+              and same._pace is FakeNumberHub().client()._pace and other._pace is not same._pace, mine.n)
+        check("a key's mark tells clients of one key from another's and shows nothing of the key",
+              same.fingerprint == FakeNumberHub().client().fingerprint != other.fingerprint
+              and len(same.fingerprint) == 16 and same.fingerprint not in "nh_live_testkey_0123456789abcdef"
+              and "testkey" not in same.fingerprint)
         seen = []
 
         async def rows():
@@ -5786,6 +5791,70 @@ async def test_api_pace():
     finally:
         numberhub.API_PACE, payments.CHECK_PACE = saved_api, saved_check
         repo.pending_payments, payments.check = saved_rows, saved_fn
+
+
+async def test_recovery_keeps_to_its_key():
+    """A purchase whose reply was lost is asked again with the same bytes. If the shop's
+    key was replaced meanwhile, those bytes through the new key may reach another account,
+    which has never seen them: a second purchase. So the order remembers which key sent it
+    and is asked again only through that one."""
+    print("recovery asks again only through the key that sent the purchase")
+    from app import repo as _r
+    api = FakeNumberHub()
+    r = await make_reseller(api, owner=5491, bot_id=91301)
+    m = await member(r, 99701, "5.00")
+    first = api.client()
+    selling.set_client(r.id, first)
+    api.lose_replies = 3
+    try:
+        await selling.buy(r, m, "wa", "187", None)
+        lost = ""
+    except SellError as e:
+        lost = e.reason
+    stuck = [x for x in await repo.member_orders(m.id, 5) if x.status == Order.BUYING]
+    check("the lost purchase waits, and remembers the mark of the key that sent it",
+          lost == "processing" and len(stuck) == 1 and stuck[0].key_fp == first.fingerprint, lost)
+    api.lose_replies = 0
+    bought = len(api.orders)
+    another = FakeNumberHub(key="nh_live_another_account_0123456789ab")          # the owner connected another account
+    selling.set_client(r.id, another.client())
+    orig = _r.stale_buying
+    _r.stale_buying = lambda older_than_sec=60: orig(older_than_sec=0)
+    try:
+        await selling.recover_buying()
+        await selling.recover_buying()
+        still = await repo.get_order(stuck[0].id)
+        check("with another key on the shop it is NOT asked again: nothing is bought on the other account, the order and its hold wait",
+              still.status == Order.BUYING and not another.orders and len(api.orders) == bought
+              and (await repo.get_member(m.id)).held == stuck[0].member_price, f"{still.status} {len(another.orders)}")
+        selling.set_client(r.id, api.client())      # the first key again (a new client, the same key)
+        await selling.recover_buying()
+        rec = await repo.get_order(stuck[0].id)
+        check("with its own key back it is asked again and linked to the ONE number that was bought",
+              rec.status == "waiting" and rec.nh_id in api.orders and len(api.orders) == bought and not another.orders,
+              f"{rec.status} {len(api.orders)} {bought}")
+        # an order from before the mark existed is asked again as it always was
+        api.lose_replies = 3
+        try:
+            await selling.buy(r, m, "tg", "187", None)
+        except SellError:
+            pass
+        api.lose_replies = 0
+        old = [x for x in await repo.member_orders(m.id, 5) if x.status == Order.BUYING][0]
+        from sqlalchemy import update as _update
+        from app.db import session_factory as _sf
+        async with _sf() as s:
+            await s.execute(_update(Order).where(Order.id == old.id).values(key_fp=None))
+            await s.commit()
+        await selling.recover_buying()
+        check("an order from before the mark existed is asked again as before",
+              (await repo.get_order(old.id)).status == "waiting")
+    finally:
+        _r.stale_buying = orig
+    for o in await repo.member_orders(m.id, 5):
+        if o.status == "waiting":
+            await selling.cancel(r, await repo.get_member(m.id), o.id)
+    runtime._bots.pop(r.id, None)
 
 
 async def test_country_list_switches():
@@ -6140,7 +6209,7 @@ async def main():
                test_every_mailbox, test_ux_review_batch,
                test_back_to_the_purchase,
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
-               test_country_list_switches, test_carrier_choice):
+               test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001
