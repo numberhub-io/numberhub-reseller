@@ -5732,11 +5732,13 @@ async def test_api_pace():
         sent.append(_time.monotonic())
     await asyncio.gather(*(call() for _ in range(120)))
     worst_key = max(sum(1 for s in sent if a <= s < a + 1.0) for a in sent)
-    gaps = sorted(b - a for a, b in zip(sent, sent[1:]))
     check("behind a busy address the key still sends at its own pace: no second holds 60 calls (ten times real speed)",
           worst_key < 60 and len(sent) == 120, worst_key)
-    check("...and the address's pace holds for those calls too (never two closer than its step, after the first)",
-          gaps[len(gaps) // 20] >= 1 / 80 - 0.004, f"{gaps[0]:.4f} {gaps[len(gaps) // 20]:.4f}")
+    # Counted in a window, not as gaps between calls: after the machine has stalled for a moment a pace
+    # lets its burst go at once, which is right, and a check of the smallest gaps failed on a busy server.
+    worst_quarter = max(sum(1 for s in sent if a <= s < a + 0.25) for a in sent)
+    check("...and the address's pace holds for those calls too: no quarter second holds more than its burst plus a "
+          "quarter second of its rate (16 + 20)", worst_quarter <= 37, worst_quarter)
     quiet, t0 = Pace(50, 6), _time.monotonic()
     waited = await paced(quiet, Pace(0, 1))
     check("a pace that is off never holds a call back, and a free one lets it go at once",
