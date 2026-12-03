@@ -415,11 +415,14 @@ async def fail_order(order_id: int, reason: str | None = None) -> bool:
         return True
 
 
-async def charged_orders(member_id: int) -> int:
-    """How many of this customer's orders were charged (selling.note_first_sale)."""
+async def first_charge_order(member_id: int) -> int | None:
+    """The order of this customer's FIRST charge (selling.note_first_sale): the lowest
+    charge row. Rows are written inside the settling transaction and SQLite has one
+    writer at a time, so their ids follow the commits: of two charges settled at the
+    same moment exactly one is first, and a later charge never is."""
     async with session_factory() as s:
-        return int(await s.scalar(select(func.count()).select_from(Order).where(
-            Order.member_id == member_id, Order.settled == Order.CHARGED)) or 0)
+        return await s.scalar(select(MemberTx.order_id).where(
+            MemberTx.member_id == member_id, MemberTx.kind == "charge").order_by(MemberTx.id.asc()).limit(1))
 
 
 async def settle(order_id: int, charge: bool, open_ok: bool = False) -> bool:

@@ -1879,7 +1879,7 @@ async def note_first_sale(order: Order) -> bool:
         member = await repo.get_member(order.member_id)
         if member is None or member.telegram_id == reseller.owner_id:
             return False
-        if await repo.charged_orders(order.member_id) != 1:
+        if await repo.first_charge_order(order.member_id) != order.id:
             return False
         day = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
         key = (reseller.id, day)

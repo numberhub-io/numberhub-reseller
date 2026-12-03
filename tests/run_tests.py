@@ -6319,6 +6319,22 @@ async def test_first_purchase_notes():
     await sold(owner_m)
     check("the owner's own purchase in their shop: nothing", len(notes()) == 1)
 
+    # Two orders of one customer charged before either note runs (review): exactly one note,
+    # for the order charged first, whatever order the notes run in.
+    two = await member(r, 97050, "5")
+    o1 = await selling.buy(r, two, "wa", "187", None)
+    o2 = await selling.buy(r, two, "wa", "187", None)
+    for o in (o1, o2):
+        api.set_status(o.nh_id, "received", "777000")
+        await repo.apply_nh_state(o.id, api.orders[o.nh_id])
+    assert await repo.settle(o2.id, True) and await repo.settle(o1.id, True)
+    sent2 = await selling.note_first_sale(await repo.get_order(o2.id))
+    sent1 = await selling.note_first_sale(await repo.get_order(o1.id))
+    check("two charges at once: exactly one note, for the one charged first (o2 here), none for the other",
+          sent2 is True and sent1 is False and len(notes()) == 2, f"{sent2} {sent1} {len(notes())}")
+    await sold(two, "777111")
+    check("…and a later purchase of theirs: nothing", len(notes()) == 2)
+
     for i in range(6):
         await sold(await member(r, 97100 + i, "5"))
     got = notes()
