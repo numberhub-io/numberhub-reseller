@@ -121,6 +121,8 @@ T = {
     'pay_open_hint': '⏳ Anda punya tautan pembayaran <b>{amount}</b> yang masih terbuka: ketuk di bawah untuk membayar, atau pilih jumlah lain.',
     # built-in USDT payments: an address instead of a link (app/payments.py, provider numberhub)
     'pay_address': '💳 <b>Bayar {amount}</b>\n\nKirim tepat <code>{pay_amount}</code> {coin} di jaringan <b>{network}</b> ke alamat ini:\n<code>{address}</code>\n\n⏳ Berlaku {minutes} menit. Saldo Anda bertambah sendiri beberapa menit setelah jaringan mengonfirmasi, dan Anda akan menerima pesan.\n\n⚠️ Gunakan jaringan ini saja dan bayar dalam waktu tersebut: uang yang dikirim lewat jaringan lain atau setelah waktunya habis akan hilang.',
+    "pay_network_note": "⚠️ Kirim di jaringan yang ditampilkan halaman pembayaran: jaringan lain tidak bisa dikreditkan dan akan hilang. 💸 Jika exchange Anda memotong biaya penarikan, tambahkan biayanya agar jumlahnya masuk penuh.",
+    "pay_fee_note": "💸 Jika exchange Anda memotong biaya penarikan, tambahkan biayanya agar jumlahnya masuk penuh.",
     'btn_pay_show': '📋 Lihat alamat ({amount})',
     'pay_open_hint_address': '⏳ Anda punya pembayaran <b>{amount}</b> yang masih terbuka: ketuk di bawah untuk melihat alamatnya lagi, atau pilih jumlah lain.',
     # QRIS through the owner's KaseraPay account (app/payments.py, provider kasera)

@@ -744,10 +744,11 @@ def address_screen(p, lang: str):
     kb.button(text=t(lang, "btn_pay_check"), callback_data=Pay(a="chk", id=p.id))
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     kb.adjust(1)
+    # An exchange's withdrawal fee leaves the payment short: say so under the amount.
     return t(lang, "pay_address", amount=money(p.amount), pay_amount=esc(d.get("pay_amount", "")),
              coin=esc(d.get("pay_currency") or "USDT"),
              network=esc(d.get("network", "")), address=esc(d.get("address", "")),
-             minutes=max(1, left)), kb.as_markup()
+             minutes=max(1, left)) + "\n\n" + t(lang, "pay_fee_note"), kb.as_markup()
 
 
 def pay_limits(reseller: Reseller) -> tuple[Decimal, Decimal]:
@@ -2004,8 +2005,14 @@ def build_router(reseller_id: int) -> Router:
         kb.button(text=t(lang, "btn_pay_check"), callback_data=Pay(a="chk", id=p.id))
         kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
         kb.adjust(1)
-        await _show(target, t(lang, "pay_invoice", amount=money(p.amount), minutes=payments.INVOICE_MINUTES),
-                    kb.as_markup())
+        text = t(lang, "pay_invoice", amount=money(p.amount), minutes=payments.INVOICE_MINUTES)
+        if provider == payments.OXAPAY:
+            # The page's address has the same format on several networks, so an exchange
+            # sends on one the page does not watch (lost), and its fee leaves the payment
+            # short (credited only once the whole amount arrived). A @CryptoBot invoice is
+            # paid inside Telegram: no network to pick.
+            text += "\n\n" + t(lang, "pay_network_note")
+        await _show(target, text, kb.as_markup())
 
     @r.callback_query(Pay.filter())
     async def pay_cb(c: CallbackQuery, callback_data: Pay, reseller: Reseller, member: Member, lang: str,
