@@ -1764,6 +1764,25 @@ def order_codes(order: Order) -> list[str]:
         return []
 
 
+WHY_REPEAT_SEC = 30
+_why_answered: dict[int, float] = {}
+
+
+def why_tap_due(order_id: int) -> bool:
+    """True (and stamps the time) when a "Why no code?" tap on this order may be
+    answered: once per WHY_REPEAT_SEC, so taps in a row neither repeat the message
+    nor ask NumberHub again each time."""
+    now = time.monotonic()
+    if now - _why_answered.get(order_id, float("-inf")) < WHY_REPEAT_SEC:
+        return False
+    if len(_why_answered) > 5000:          # forget the old stamps, never the whole map at a busy moment
+        for oid, at in list(_why_answered.items()):
+            if now - at >= WHY_REPEAT_SEC:
+                _why_answered.pop(oid, None)
+    _why_answered[order_id] = now
+    return True
+
+
 async def no_code_message(reseller: Reseller, member: Member, order: Order, asked: bool = False):
     """(text, buttons) for a number that ended without a code: NumberHub's own answer
     to why (`why_no_code`, read once with GET /numbers/{id}) and up to two of the

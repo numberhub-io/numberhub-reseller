@@ -6306,15 +6306,36 @@ async def test_why_after_cancel():
     check("cancelled by the customer: released, and the card offers Why no code?",
           (await repo.get_order(o.id)).status == "canceled" and (await repo.get_member(m.id)).held == 0
           and button(session, "Why no code?") == Ord(a="why", id=o.id).pack(), str(datas()))
-    shown = len(session.texts())
+    from aiogram.methods import SendMessage
+
+    def sends():
+        return [m for m in session.requests if isinstance(m, SendMessage)]
+
+    def number_reads(nh_id):
+        return sum(1 for c in api.calls if c[0] == "GET" and c[1] == f"/numbers/{nh_id}")
+    before = (await repo.get_member(m.id), await repo.get_order(o.id))
+    n_sends, n_reads = len(sends()), number_reads(o.nh_id)
     await dp.feed_update(bot, tap(cust, button(session, "Why no code?")))
     text = session.last_text()
-    check("the tap answers with NumberHub's reason as a new message, without repeating the refund",
-          len(session.texts()) == shown + 1 and "rarely get a code" in text and "WhatsApp" in text
-          and "back on your balance" not in text, text[:300])
-    check("…and the country this shop sells, at its price, and All countries",
-          any(d == Cty(code="wa", cc="187").pack() for d in datas()) and Svc(code="wa").pack() in datas(), str(datas()))
+    check("the tap answers with NumberHub's reason as a NEW message (one read), without repeating the refund",
+          len(sends()) == n_sends + 1 and sends()[-1].text == text and number_reads(o.nh_id) == n_reads + 1
+          and "rarely get a code" in text and "WhatsApp" in text and "back on your balance" not in text, text[:300])
+    labels_ = [b.text for row in session.last_markup().inline_keyboard for b in row]
+    check("…and the country this shop sells, with its price on the button, and All countries",
+          any(d == Cty(code="wa", cc="187").pack() for d in datas()) and Svc(code="wa").pack() in datas()
+          and any(l.startswith("🇺🇸 USA · $") for l in labels_), str(labels_))
     check("…no percentage", "%" not in text)
+    after = (await repo.get_member(m.id), await repo.get_order(o.id))
+    check("asking changes nothing: balance, hold, order status and settlement as before",
+          (after[0].balance, after[0].held, after[1].status, after[1].settled)
+          == (before[0].balance, before[0].held, before[1].status, before[1].settled))
+    for _ in range(3):
+        await dp.feed_update(bot, tap(cust, Ord(a="why", id=o.id).pack()))
+    check("taps in a row within 30 s: no new message and NumberHub not asked again",
+          len(sends()) == n_sends + 1 and number_reads(o.nh_id) == n_reads + 1)
+    selling._why_answered.pop(o.id, None)
+    await dp.feed_update(bot, tap(cust, Ord(a="why", id=o.id).pack()))
+    check("…after that it answers again", len(sends()) == n_sends + 2)
 
     o2 = await selling.buy(r, m, "wa", "187", None)
     await dp.feed_update(bot, tap(cust, Ord(a="cancel", id=o2.id).pack()))
@@ -6323,6 +6344,25 @@ async def test_why_after_cancel():
     check("no reason from NumberHub: the general reason and All countries, never nothing",
           "Sometimes a number never gets the code" in text and Svc(code="wa").pack() in datas()
           and "back on your balance" not in text, text[:300])
+
+    o_exp = await selling.buy(r, m, "wa", "187", None)
+    api.why_no_code[o_exp.nh_id] = {"reason": "app_blocks", "alternatives": []}
+    api.set_status(o_exp.nh_id, "expired")
+    await selling.sync_reseller(r)
+    await dp.feed_update(bot, tap(cust, Ord(a="view", id=o_exp.id).pack()))
+    check("an expired number's card has the button too", button(session, "Why no code?") == Ord(a="why", id=o_exp.id).pack())
+    real_number = selling.client_for(r.id).number
+
+    async def broken(nh_id):
+        raise RuntimeError("down")
+    selling.client_for(r.id).number = broken
+    try:
+        await dp.feed_update(bot, tap(cust, Ord(a="why", id=o_exp.id).pack()))
+    finally:
+        selling.client_for(r.id).number = real_number
+    check("NumberHub cannot be read: the general reason, not an error and not the refund line",
+          "Sometimes a number never gets the code" in session.last_text()
+          and "back on your balance" not in session.last_text())
 
     o3 = await selling.buy(r, m, "wa", "187", None)
     api.set_status(o3.nh_id, "received", "777111")
