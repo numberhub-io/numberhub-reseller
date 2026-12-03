@@ -65,7 +65,7 @@ async def list_resellers(status: str | None = None, owner_id: int | None = None)
 async def update_reseller(reseller_id: int, **values) -> None:
     allowed = {"markup_pct", "welcome_text", "support_contact", "status", "bot_username", "bot_title",
                "bot_token_enc", "api_key_enc", "api_key_hint", "max_profit", "deposit_info", "deposit_min",
-               "oxapay_key_enc", "cryptobot_token_enc", "nh_pay", "daily_report",
+               "oxapay_key_enc", "cryptobot_token_enc", "nh_pay", "daily_report", "sale_notes",
                "kasera_key_enc", "kasera_rate", "key_by_owner", "email_on", "kasera_auto", "kasera_extra",
                "pay_note", "proxy_on", "rent_on", "esim_on", "suspended_from",
                "markup_email", "markup_proxy", "markup_rent", "markup_esim",
@@ -413,6 +413,16 @@ async def fail_order(order_id: int, reason: str | None = None) -> bool:
             return False
         await s.commit()
         return True
+
+
+async def first_charge_order(member_id: int) -> int | None:
+    """The order of this customer's FIRST charge (selling.note_first_sale): the lowest
+    charge row. Rows are written inside the settling transaction and SQLite has one
+    writer at a time, so their ids follow the commits: of two charges settled at the
+    same moment exactly one is first, and a later charge never is."""
+    async with session_factory() as s:
+        return await s.scalar(select(MemberTx.order_id).where(
+            MemberTx.member_id == member_id, MemberTx.kind == "charge").order_by(MemberTx.id.asc()).limit(1))
 
 
 async def settle(order_id: int, charge: bool, open_ok: bool = False) -> bool:
