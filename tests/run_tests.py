@@ -1431,7 +1431,9 @@ async def test_auto_payments():
     check("@CryptoBot: an invoice in USD (the customer picks the coin) for $15.00",
           cb_link and cb_link.startswith("https://t.me/CryptoBot") and inv["currency_type"] == "fiat"
           and inv["fiat"] == "USD" and inv["amount"] == "15.00" and p2.provider == payments.CRYPTOBOT)
-    check("…paid inside Telegram: no network note", "network" not in session.last_text(), session.last_text()[-200:])
+    check("…paid inside Telegram: no network note and no fee note",
+          "network" not in session.last_text() and "withdrawal fee" not in session.last_text(),
+          session.last_text()[-200:])
     inv["status"] = "expired"
     await payments.poll_all()
     check("an expired link: closed, nothing added",
