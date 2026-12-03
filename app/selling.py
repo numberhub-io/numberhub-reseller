@@ -1764,14 +1764,16 @@ def order_codes(order: Order) -> list[str]:
         return []
 
 
-async def no_code_message(reseller: Reseller, member: Member, order: Order):
+async def no_code_message(reseller: Reseller, member: Member, order: Order, asked: bool = False):
     """(text, buttons) for a number that ended without a code: NumberHub's own answer
     to why (`why_no_code`, read once with GET /numbers/{id}) and up to two of the
     countries it suggests that this shop sells, at this shop's price. Any failure,
     a queued order that never got a number, or an answer without a reason gives the
-    plain refund message: this is an extra, never in the way of the refund."""
+    plain refund message: this is an extra, never in the way of the refund.
+    ``asked``: the customer tapped "Why no code?" (the card already says the money is
+    back), so a failure gives the general reason and All countries instead."""
     from app import texts
-    plain = (texts.refunded(member, order), None)
+    plain = texts.no_code(member, order, None, asked=True) if asked else (texts.refunded(member, order), None)
     if getattr(order, "kind", "sms") != "sms" or not order.phone or not order.nh_id:
         return plain
     client = client_for(reseller.id)
@@ -1791,7 +1793,7 @@ async def no_code_message(reseller: Reseller, member: Member, order: Order):
         if offered:
             rows = {str(r["country"]): r for r in await countries(reseller, order.service)}
             alts = [rows[c] for c in offered if c in rows and c != str(order.country)][:2]
-        return texts.no_code(member, order, why["reason"], own, alts)
+        return texts.no_code(member, order, why["reason"], own, alts, asked=asked)
     except Exception as exc:  # noqa: BLE001
         log.warning("reseller %s: why-no-code for order %s not read: %s", reseller.id, order.id, exc)
         return plain

@@ -260,4 +260,5 @@ T = {
     "nc_own_run": "🧭 Các số gần đây nhất của bạn từ {country} cho <b>{service}</b> đều không nhận được mã ({n} số liên tiếp). Sau một chuỗi như vậy, chọn quốc gia khác sẽ hiệu quả hơn là thử lại cùng quốc gia đó.",
     "nc_try": "👇 Đang nhận mã <b>{service}</b> tốt nhất lúc này:",
     "btn_nc_all": "🌍 Tất cả quốc gia",
+    "btn_why_no_code": "❓ Sao không có mã?",
 }

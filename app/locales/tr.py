@@ -260,4 +260,5 @@ T = {
     "nc_own_run": "🧭 {country} üzerinden <b>{service}</b> için aldığınız son numaralara kod gelmedi (art arda {n}). Böyle bir seriden sonra başka bir ülke, aynı ülkeyi yeniden denemekten daha iyi sonuç verir.",
     "nc_try": "👇 Şu anda <b>{service}</b> için en iyi çalışanlar:",
     "btn_nc_all": "🌍 Tüm ülkeler",
+    "btn_why_no_code": "❓ Kod neden gelmedi?",
 }

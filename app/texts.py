@@ -142,6 +142,10 @@ def order_card(member: Member, order: Order) -> tuple[str, InlineKeyboardMarkup]
         kb.button(text=t(lang, "btn_email_again"), callback_data=Em(a="home"))
     elif st in ("canceled", "expired", "failed") and not codes:
         kb.button(text=t(lang, "btn_new_number"), callback_data=Svc(code=order.service, page=0))
+        if st in ("canceled", "expired") and order.phone and order.nh_id:
+            # As in NumberHub's own bot: a number that ended with no code says why on
+            # request. A customer's own cancel gets no message of its own otherwise.
+            kb.button(text=t(lang, "btn_why_no_code"), callback_data=Ord(a="why", id=order.id))
     elif st in ("received", "completed"):
         kb.button(text=t(lang, "btn_new_number"), callback_data=Svc(code=order.service, page=0))
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
@@ -420,14 +424,19 @@ NO_CODE_REASONS = ("route_weak", "app_blocks", "unlucky", "unknown")
 
 
 def no_code(member: Member, order: Order, reason: str | None, own_failures: int = 0,
-            alts: list[dict] | None = None) -> tuple[str, InlineKeyboardMarkup | None]:
+            alts: list[dict] | None = None, asked: bool = False) -> tuple[str, InlineKeyboardMarkup | None]:
     """The refund message of a number that got no code, with NumberHub's answer to
     why (`why_no_code` on GET /numbers/{id}) and up to two countries this shop sells
     for the same app (`alts`: this shop's own country rows, its own prices). From
     three of the customer's own numbers in a row without a code there (`own_failures`)
-    the answer is about them. Without a known reason it is the plain refund message."""
+    the answer is about them. Without a known reason it is the plain refund message.
+    ``asked``: the customer tapped "Why no code?" on the card, which already says the
+    money is back: the answer leads with the reason, and an unknown one is answered
+    with the general reason rather than nothing."""
     lang = member.language or "en"
     base = refunded(member, order)
+    if asked and reason not in NO_CODE_REASONS:
+        reason = "unknown"
     if reason not in NO_CODE_REASONS:
         return base, None
     service = esc(order.service_name or order.service)
@@ -435,7 +444,7 @@ def no_code(member: Member, order: Order, reason: str | None, own_failures: int 
     why = (t(lang, "nc_own_run", service=service, country=place, n=int(own_failures))
            if own_failures and reason in ("unlucky", "unknown")
            else t(lang, f"nc_{reason}", service=service, country=place))
-    text = f"{base}\n\n{why}"
+    text = why if asked else f"{base}\n\n{why}"
     kb = InlineKeyboardBuilder()
     for row in (alts or [])[:2]:
         text_btn = f"{flag(row.get('flag'))} {row.get('name') or row['country']} · {money(row['member_price'])}"
