@@ -1811,6 +1811,8 @@ async def settle_order(order: Order | None, cancelling: bool = False) -> bool:
         if done:
             log.info("rental %s settled: member %s %s", order.id, "charged" if due else "refunded",
                      order.member_price)
+            if due:
+                _later(note_first_sale(order))
         return done
     if order is None or order.status in Order.OPEN or order.settled != Order.UNSETTLED:
         return False
@@ -1819,7 +1821,81 @@ async def settle_order(order: Order | None, cancelling: bool = False) -> bool:
     if done:
         log.info("order %s settled: member %s %s", order.id, "charged" if charge else "refunded",
                  order.member_price)
+        if charge:
+            _later(note_first_sale(order))
     return done
+
+
+# ─── the owner told about a customer's first purchase ────────────────────────
+# Owners asked to hear about new customers. A "new customer" alone is noise (a shop can
+# get thousands of account starts that never look at anything), so the owner is
+# told when a customer's FIRST purchase is charged: in English like the rest of the
+# owner's screens, at most FIRST_SALE_NOTES_PER_DAY a day per shop (the morning report
+# has the rest), in the background so a settlement never waits on Telegram.
+FIRST_SALE_NOTES_PER_DAY = 5
+_first_sale_count: dict[tuple[int, str], int] = {}
+_background: set = set()
+
+
+def _later(coro) -> None:
+    """Run `coro` in the background, kept referenced until it ends."""
+    try:
+        task = asyncio.get_running_loop().create_task(coro)
+    except RuntimeError:            # no running loop (a synchronous caller): nothing to send
+        coro.close()
+        return
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+def sale_notes_on(reseller: Reseller) -> bool:
+    return getattr(reseller, "sale_notes", None) != 0
+
+
+def first_sale_text(order: Order, last: bool) -> str:
+    from app import texts
+    kind = getattr(order, "kind", "sms") or "sms"
+    what = texts.esc(order.service_name or order.service or kind)
+    if kind in ("sms", "rent") and (order.country_name or order.country):
+        place = f"{flag(order.country_iso)} " if getattr(order, "country_iso", None) else ""
+        what += f" · {place}{texts.esc(order.country_name or order.country)}"
+    label = {"rent": "a rented number", "esim": "an eSIM", "proxy": "proxy data", "email": "an email code"}.get(
+        kind, "a number")
+    lines = ["🎉 <b>A customer's first purchase</b>",
+             f"They bought {label}: {what} · <b>{texts.usd(order.member_price)}</b>"]
+    if last:
+        lines.append(f"<i>That is {FIRST_SALE_NOTES_PER_DAY} today; the rest are in tomorrow's morning report.</i>")
+    return "\n".join(lines)
+
+
+async def note_first_sale(order: Order) -> bool:
+    """Tell the owner when this charge is the customer's first. True when a note went out.
+    Never raises: the note is an extra, never part of the money."""
+    from app import runtime
+    try:
+        reseller = await repo.get_reseller(order.reseller_id)
+        if reseller is None or not sale_notes_on(reseller):
+            return False
+        member = await repo.get_member(order.member_id)
+        if member is None or member.telegram_id == reseller.owner_id:
+            return False
+        if await repo.charged_orders(order.member_id) != 1:
+            return False
+        day = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+        key = (reseller.id, day)
+        sent = _first_sale_count.get(key, 0)
+        if sent >= FIRST_SALE_NOTES_PER_DAY:
+            return False
+        _first_sale_count[key] = sent + 1
+        for old in [k for k in _first_sale_count if k[1] != day]:
+            _first_sale_count.pop(old, None)
+        bot = runtime.bot_for(reseller.id)
+        if bot is None:
+            return False
+        return await send(bot, reseller.owner_id, first_sale_text(order, sent + 1 == FIRST_SALE_NOTES_PER_DAY))
+    except Exception:  # noqa: BLE001
+        log.warning("reseller: first-purchase note for order %s not sent", getattr(order, "id", "?"), exc_info=True)
+        return False
 
 
 _last_card_edit: dict[int, float] = {}

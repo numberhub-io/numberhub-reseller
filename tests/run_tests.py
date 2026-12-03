@@ -5233,7 +5233,10 @@ async def test_first_payment_path():
     reports.WALLET_PAUSE_SEC = 0
     try:
         async def watch(now=None):
-            """What the owner of this shop is told by one look at the wallets."""
+            """What the owner of this shop is told by one look at the wallets (a first-purchase
+            note still on its way is let through first: it is not the wallet's)."""
+            if selling._background:
+                await asyncio.gather(*list(selling._background))
             n = len(sent_to(own))
             await reports.wallet_watch(now)
             return sent_to(own)[n:]
@@ -6272,6 +6275,97 @@ async def test_carrier_choice():
     runtime._bots.pop(r.id, None)
 
 
+async def test_first_purchase_notes():
+    """The owner hears about a customer's FIRST purchase (not about every account that
+    presses Start), at most a few a day, and can switch it off next to the morning report."""
+    print("first-purchase notes to the owner")
+    from aiogram.methods import SendMessage
+    api = FakeNumberHub(wallet="100")
+    r = await make_reseller(api, bot_id=813)
+    session = FakeSession()
+    runtime._bots[r.id] = fake_bot(session)
+
+    def notes():
+        return [m.text for m in session.requests
+                if isinstance(m, SendMessage) and m.chat_id == OWNER and "first purchase" in (m.text or "")]
+
+    async def drain():
+        if selling._background:
+            await asyncio.gather(*list(selling._background))
+
+    async def sold(m, code="111222"):
+        o = await selling.buy(r, m, "wa", "187", None)
+        api.set_status(o.nh_id, "received", code)
+        await selling.sync_reseller(r)
+        await drain()
+        return o
+
+    a = await member(r, 97001, "5")
+    await sold(a)
+    got = notes()
+    check("a customer's first purchase: the owner is told, with what and the price",
+          len(got) == 1 and "WhatsApp" in got[0] and "$0.39" in got[0] and "a number" in got[0], str(got))
+    await sold(a, "333444")
+    check("…their second purchase: nothing more", len(notes()) == 1)
+
+    b = await member(r, 97002, "5")
+    ob = await selling.buy(r, b, "wa", "187", None)
+    api.set_status(ob.nh_id, "expired")
+    await selling.sync_reseller(r)
+    await drain()
+    check("a number with no code (nothing charged) is no purchase: nothing", len(notes()) == 1)
+
+    owner_m = await member(r, OWNER, "5")
+    await sold(owner_m)
+    check("the owner's own purchase in their shop: nothing", len(notes()) == 1)
+
+    for i in range(6):
+        await sold(await member(r, 97100 + i, "5"))
+    got = notes()
+    check("busy day: at most 5 a day, the fifth says the rest are in the morning report",
+          len(got) == 5 and "the rest are in tomorrow's morning report" in got[-1]
+          and "morning report" not in got[0], str(len(got)))
+
+    await repo.update_reseller(r.id, sale_notes=0)
+    selling._first_sale_count.clear()
+    await sold(await member(r, 97200, "5"))
+    check("switched off: nothing", len(notes()) == 5)
+
+    from app.bots.admin import stats_screen
+    text, kb = await stats_screen(await repo.get_reseller(r.id))
+    labels = [x.text for row in kb.inline_keyboard for x in row]
+    check("the switch sits next to the morning report's, and says its state",
+          "🎉 First-purchase notes on" in labels and "First-purchase notes: <b>off</b>" in text, str(labels))
+    await repo.update_reseller(r.id, sale_notes=1)
+    text, kb = await stats_screen(await repo.get_reseller(r.id))
+    check("…and back on", "🔕 First-purchase notes off" in [x.text for row in kb.inline_keyboard for x in row]
+          and "First-purchase notes: <b>on</b>" in text)
+
+    from app import runtime as rt
+    real_bot_for = rt.bot_for
+
+    def broken(rid):
+        raise RuntimeError("down")
+    selling._first_sale_count.clear()
+    late = await member(r, 97300, "5")
+    o = await selling.buy(r, late, "wa", "187", None)
+    api.set_status(o.nh_id, "received", "555666")
+    await selling.sync_reseller(r)
+    await drain()
+    fresh = await repo.get_order(o.id)
+    rt.bot_for = broken
+    try:
+        ok = await selling.note_first_sale(fresh)
+    finally:
+        rt.bot_for = real_bot_for
+    mm = await repo.get_member(late.id)
+    check("a failure inside the note never raises and the money is settled as usual",
+          ok is False and fresh.settled == Order.CHARGED and mm.held == 0 and mm.balance == D("4.61"),
+          f"{ok} {fresh.settled} {mm.balance}/{mm.held}")
+    runtime._bots.pop(r.id, None)
+    await forget_paid_in()
+
+
 async def main():
     await init_db()
     test_prices()
@@ -6284,7 +6378,8 @@ async def main():
                test_every_mailbox, test_ux_review_batch,
                test_back_to_the_purchase,
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
-               test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key):
+               test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
+               test_first_purchase_notes):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

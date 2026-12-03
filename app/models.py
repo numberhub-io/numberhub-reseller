@@ -113,6 +113,9 @@ class Reseller(Base):
     # The morning report to the owner (app/reports.py): 0 = off, anything else on.
     # report_day = the UTC day it was last sent for, so it goes out once a day.
     daily_report: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # A note to the owner when a customer's FIRST purchase is charged (selling.note_first_sale):
+    # 0 = off, anything else on. At most a few a day; the morning report has the rest.
+    sale_notes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     report_day: Mapped[str | None] = mapped_column(String(10), nullable=True)
     welcome_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     support_contact: Mapped[str | None] = mapped_column(String(128), nullable=True)

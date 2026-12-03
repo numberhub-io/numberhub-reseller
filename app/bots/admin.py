@@ -222,9 +222,16 @@ async def stats_screen(reseller: Reseller):
     on = reports.report_on(reseller)
     kb.button(text="🔕 Morning report off" if on else "🔔 Morning report on",
               callback_data=Adm(a="report", arg="off" if on else "on"))
+    from app import selling
+    notes = selling.sale_notes_on(reseller)
+    kb.button(text="🔕 First-purchase notes off" if notes else "🎉 First-purchase notes on",
+              callback_data=Adm(a="notes", arg="off" if notes else "on"))
     kb.button(text="⬅️ Admin panel", callback_data=Adm(a="home"))
     kb.adjust(1)
-    return await reports.stats_text(reseller, 30), kb.as_markup()
+    text = await reports.stats_text(reseller, 30)
+    text += ("\n🎉 First-purchase notes: <b>" + ("on" if notes else "off") + "</b> (a message when a customer "
+             f"buys for the first time, up to {selling.FIRST_SALE_NOTES_PER_DAY} a day)")
+    return text, kb.as_markup()
 
 
 MAX_RULES = 200
@@ -794,6 +801,9 @@ def register(r: Router) -> None:
             return
         elif a == "report" and callback_data.arg in ("on", "off"):
             await repo.update_reseller(reseller.id, daily_report=1 if callback_data.arg == "on" else 0)
+            await show(c, *await stats_screen(await repo.get_reseller(reseller.id)))
+        elif a == "notes" and callback_data.arg in ("on", "off"):
+            await repo.update_reseller(reseller.id, sale_notes=1 if callback_data.arg == "on" else 0)
             await show(c, *await stats_screen(await repo.get_reseller(reseller.id)))
         elif a == "members":
             rows = await repo.list_members(reseller.id, limit=25)
