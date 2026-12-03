@@ -6272,6 +6272,129 @@ async def test_carrier_choice():
     runtime._bots.pop(r.id, None)
 
 
+async def test_why_after_cancel():
+    """A number the customer cancels gets no message of its own: its card offers
+    "Why no code?", as NumberHub's own bot does, and the answer is NumberHub's reason
+    with the countries this shop sells that deliver better."""
+    print("why no code, after the customer's own cancel")
+    from app.bots.reseller import build_router
+    api = FakeNumberHub()
+    r = await make_reseller(api, bot_id=812)
+    cust = 96001
+    m = await member(r, cust, "5")
+    session = FakeSession()
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+
+    def datas():
+        mk = session.last_markup()
+        return [b.callback_data for row in (mk.inline_keyboard if mk else []) for b in row]
+
+    o = await selling.buy(r, m, "wa", "6", None)
+    await dp.feed_update(bot, tap(cust, Ord(a="view", id=o.id).pack()))
+    check("a waiting number's card has no Why button", Ord(a="why", id=o.id).pack() not in datas(), str(datas()))
+    shown = len(session.texts())
+    await dp.feed_update(bot, tap(cust, Ord(a="why", id=o.id).pack()))
+    check("…and a Why tap on it only redraws the card", len(session.texts()) - shown <= 1
+          and "Sometimes a number" not in session.last_text() and (await repo.get_order(o.id)).status == "waiting")
+
+    api.why_no_code[o.nh_id] = {"reason": "route_weak", "own_failures": 0,
+                                "alternatives": [{"country": "187", "country_name": "USA", "price": "0.30"}]}
+    await dp.feed_update(bot, tap(cust, Ord(a="cancel", id=o.id).pack()))
+    check("cancelled by the customer: released, and the card offers Why no code?",
+          (await repo.get_order(o.id)).status == "canceled" and (await repo.get_member(m.id)).held == 0
+          and button(session, "Why no code?") == Ord(a="why", id=o.id).pack(), str(datas()))
+    from aiogram.methods import SendMessage
+
+    def sends():
+        return [m for m in session.requests if isinstance(m, SendMessage)]
+
+    def number_reads(nh_id):
+        return sum(1 for c in api.calls if c[0] == "GET" and c[1] == f"/numbers/{nh_id}")
+    before = (await repo.get_member(m.id), await repo.get_order(o.id))
+    n_sends, n_reads = len(sends()), number_reads(o.nh_id)
+    await dp.feed_update(bot, tap(cust, button(session, "Why no code?")))
+    text = session.last_text()
+    check("the tap answers with NumberHub's reason as a NEW message (one read), without repeating the refund",
+          len(sends()) == n_sends + 1 and sends()[-1].text == text and number_reads(o.nh_id) == n_reads + 1
+          and "rarely get a code" in text and "WhatsApp" in text and "back on your balance" not in text, text[:300])
+    labels_ = [b.text for row in session.last_markup().inline_keyboard for b in row]
+    check("…and the country this shop sells, with its price on the button, and All countries",
+          any(d == Cty(code="wa", cc="187").pack() for d in datas()) and Svc(code="wa").pack() in datas()
+          and any(l.startswith("🇺🇸 USA · $") for l in labels_), str(labels_))
+    check("…no percentage", "%" not in text)
+    after = (await repo.get_member(m.id), await repo.get_order(o.id))
+    check("asking changes nothing: balance, hold, order status and settlement as before",
+          (after[0].balance, after[0].held, after[1].status, after[1].settled)
+          == (before[0].balance, before[0].held, before[1].status, before[1].settled))
+    for _ in range(3):
+        await dp.feed_update(bot, tap(cust, Ord(a="why", id=o.id).pack()))
+    check("taps in a row within 30 s: no new message and NumberHub not asked again",
+          len(sends()) == n_sends + 1 and number_reads(o.nh_id) == n_reads + 1)
+    selling._why_answered.pop(o.id, None)
+    await dp.feed_update(bot, tap(cust, Ord(a="why", id=o.id).pack()))
+    check("…after that it answers again", len(sends()) == n_sends + 2)
+
+    o2 = await selling.buy(r, m, "wa", "187", None)
+    await dp.feed_update(bot, tap(cust, Ord(a="cancel", id=o2.id).pack()))
+    await dp.feed_update(bot, tap(cust, Ord(a="why", id=o2.id).pack()))
+    text = session.last_text()
+    check("no reason from NumberHub: the general reason and All countries, never nothing",
+          "Sometimes a number never gets the code" in text and Svc(code="wa").pack() in datas()
+          and "back on your balance" not in text, text[:300])
+
+    o_exp = await selling.buy(r, m, "wa", "187", None)
+    api.why_no_code[o_exp.nh_id] = {"reason": "app_blocks", "alternatives": []}
+    api.set_status(o_exp.nh_id, "expired")
+    await selling.sync_reseller(r)
+    await dp.feed_update(bot, tap(cust, Ord(a="view", id=o_exp.id).pack()))
+    check("an expired number's card has the button too", button(session, "Why no code?") == Ord(a="why", id=o_exp.id).pack())
+    real_number = selling.client_for(r.id).number
+
+    async def broken(nh_id):
+        raise RuntimeError("down")
+    selling.client_for(r.id).number = broken
+    try:
+        await dp.feed_update(bot, tap(cust, Ord(a="why", id=o_exp.id).pack()))
+    finally:
+        selling.client_for(r.id).number = real_number
+    check("NumberHub cannot be read: the general reason, not an error and not the refund line",
+          "Sometimes a number never gets the code" in session.last_text()
+          and "back on your balance" not in session.last_text())
+
+    o3 = await selling.buy(r, m, "wa", "187", None)
+    api.set_status(o3.nh_id, "received", "777111")
+    await selling.sync_reseller(r)
+    await dp.feed_update(bot, tap(cust, Ord(a="view", id=o3.id).pack()))
+    check("a number that got its code has no Why button", Ord(a="why", id=o3.id).pack() not in datas(), str(datas()))
+
+    other = 96002
+    await member(r, other, "1")
+    shown = len(session.texts())
+    await dp.feed_update(bot, tap(other, Ord(a="why", id=o.id).pack()))
+    check("another customer's tap is told it is closed and shown nothing",
+          "closed" in session.alerts()[-1] and len(session.texts()) == shown)
+
+    for code in LANGS:
+        mm = await repo.get_member(m.id)
+        mm.language = code
+        _, kb = selling_card(mm, await repo.get_order(o.id))
+        labels = [b.text for row in kb.inline_keyboard for b in row]
+        if t(code, "btn_why_no_code") not in labels:
+            check(f"{code}: the Why button is on the card", False, str(labels))
+            break
+    else:
+        check(f"the Why button is on the card in all {len(LANGS)} languages", True)
+    runtime._bots.pop(r.id, None)
+
+
+def selling_card(member_, order):
+    from app import texts
+    return texts.order_card(member_, order)
+
+
 async def main():
     await init_db()
     test_prices()
@@ -6284,7 +6407,8 @@ async def main():
                test_every_mailbox, test_ux_review_batch,
                test_back_to_the_purchase,
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
-               test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key):
+               test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
+               test_why_after_cancel):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

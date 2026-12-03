@@ -260,4 +260,5 @@ T = {
     "nc_own_run": "🧭 Vos derniers numéros de {country} pour <b>{service}</b> n’ont reçu aucun code ({n} de suite). Après une telle série, un autre pays fonctionne mieux qu’un nouvel essai avec le même.",
     "nc_try": "👇 Les meilleurs en ce moment pour <b>{service}</b> :",
     "btn_nc_all": "🌍 Tous les pays",
+    "btn_why_no_code": "❓ Pourquoi pas de code ?",
 }

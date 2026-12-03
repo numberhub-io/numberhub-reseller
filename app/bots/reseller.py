@@ -1834,6 +1834,17 @@ def build_router(reseller_id: int) -> Router:
             await repo.set_card(order.id, c.message.chat.id, c.message.message_id)
             await c.answer(toast, show_alert=toast is not None)
             return
+        if (callback_data.a == "why" and getattr(order, "kind", "sms") == "sms"
+                and order.status in ("canceled", "expired") and not selling.order_codes(order)):
+            # "Why no code?" under a number that ended without one: NumberHub's answer and
+            # the countries delivering better, as a new message; the card stays as it is.
+            # Taps in a row get the one answer already sent (selling.why_tap_due).
+            await c.answer()
+            if not selling.why_tap_due(order.id):
+                return
+            text, kb = await selling.no_code_message(reseller, member, order, asked=True)
+            await c.message.answer(text, reply_markup=kb, disable_web_page_preview=True)
+            return
         if callback_data.a == "cancel":
             ok, why, secs = await selling.cancel(reseller, member, order.id)
             order = await repo.get_order(order.id)
