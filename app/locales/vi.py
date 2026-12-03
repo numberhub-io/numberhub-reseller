@@ -121,6 +121,8 @@ T = {
     'pay_open_hint': '⏳ Bạn có một liên kết thanh toán <b>{amount}</b> đang mở: nhấn vào bên dưới để thanh toán, hoặc chọn số tiền khác.',
     # built-in USDT payments: an address instead of a link (app/payments.py, provider numberhub)
     'pay_address': '💳 <b>Thanh toán {amount}</b>\n\nGửi chính xác <code>{pay_amount}</code> {coin} qua mạng <b>{network}</b> đến địa chỉ này:\n<code>{address}</code>\n\n⏳ Có hiệu lực trong {minutes} phút. Số dư của bạn tự tăng vài phút sau khi mạng xác nhận, và bạn sẽ nhận được tin nhắn.\n\n⚠️ Chỉ dùng mạng này và thanh toán trong thời gian đó: tiền gửi qua mạng khác hoặc sau thời hạn sẽ bị mất.',
+    "pay_network_note": "⚠️ Hãy gửi trên mạng mà trang thanh toán hiển thị: mạng khác sẽ không được ghi có và bị mất. 💸 Nếu sàn của bạn thu phí rút, hãy cộng thêm phí để đủ số tiền đến nơi.",
+    "pay_fee_note": "💸 Nếu sàn của bạn thu phí rút, hãy cộng thêm phí để đủ số tiền đến nơi.",
     'btn_pay_show': '📋 Xem địa chỉ ({amount})',
     'pay_open_hint_address': '⏳ Bạn có một khoản thanh toán <b>{amount}</b> đang mở: chạm bên dưới để xem lại địa chỉ, hoặc chọn số tiền khác.',
     # QRIS through the owner's KaseraPay account (app/payments.py, provider kasera)

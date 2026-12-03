@@ -1378,6 +1378,11 @@ async def test_auto_payments():
           link and link.startswith("https://pay.oxapay.com/") and p1.amount == D("10")
           and gw.ox[p1.invoice_id]["fee_paid_by_payer"] == 1 and not gw.ox[p1.invoice_id]["sandbox"]
           and "within 60 minutes" in session.last_text())
+    check("the OxaPay page link says to send on the page's network and to add the exchange's fee, "
+          "and never that what arrives is credited (it is credited only when the whole amount arrived)",
+          "Send on the network the payment page shows" in session.last_text()
+          and "add it so the full amount arrives" in session.last_text()
+          and "credited what arrives" not in session.last_text(), session.last_text()[-300:])
     mem = await repo.get_or_create_member(r.id, cust, None, None)
     await dp.feed_update(bot, tap(cust, Pay(a="chk", id=p1.id).pack()))
     check("'I've paid' before it arrives: not yet, nothing added",
@@ -1426,6 +1431,9 @@ async def test_auto_payments():
     check("@CryptoBot: an invoice in USD (the customer picks the coin) for $15.00",
           cb_link and cb_link.startswith("https://t.me/CryptoBot") and inv["currency_type"] == "fiat"
           and inv["fiat"] == "USD" and inv["amount"] == "15.00" and p2.provider == payments.CRYPTOBOT)
+    check("…paid inside Telegram: no network note and no fee note",
+          "network" not in session.last_text() and "withdrawal fee" not in session.last_text(),
+          session.last_text()[-200:])
     inv["status"] = "expired"
     await payments.poll_all()
     check("an expired link: closed, nothing added",
@@ -1577,6 +1585,8 @@ async def test_builtin_payments():
           and re.search(r"Valid for (179|180) minutes", text) and "is lost" in text
           and url_button(session, "Pay") is None and p1.pay_url is None and p1.provider == payments.NUMBERHUB,
           text[:300])
+    check("…and that an exchange's withdrawal fee must be added so the full amount arrives",
+          text.rstrip().endswith("add it so the full amount arrives."), text[-200:])
     check("the deposit was opened for this customer alone, for three hours",
           top["reference"] == f"s{r.id}-m{mem.id}-p{p1.id}" and top["lifetime"] == 180
           and top["amount"] == D("10.00") and top["method"] == "usdt_bsc")

@@ -121,6 +121,8 @@ T = {
     'pay_open_hint': '⏳ Vous avez un lien de paiement ouvert de <b>{amount}</b> : touchez-le ci-dessous pour payer, ou choisissez un autre montant.',
     # built-in USDT payments: an address instead of a link (app/payments.py, provider numberhub)
     'pay_address': "💳 <b>Payer {amount}</b>\n\nEnvoyez exactement <code>{pay_amount}</code> {coin} sur le réseau <b>{network}</b> à cette adresse :\n<code>{address}</code>\n\n⏳ Valable {minutes} minutes. Votre solde augmente tout seul quelques minutes après la confirmation du réseau, et vous recevrez un message.\n\n⚠️ Utilisez uniquement ce réseau et payez dans ce délai : l'argent envoyé sur un autre réseau ou après le délai est perdu.",
+    "pay_network_note": "⚠️ Envoyez sur le réseau qu'affiche la page de paiement : un autre réseau ne peut pas être crédité et est perdu. 💸 Si votre plateforme prend des frais de retrait, ajoutez-les pour que le montant arrive en entier.",
+    "pay_fee_note": "💸 Si votre plateforme prend des frais de retrait, ajoutez-les pour que le montant arrive en entier.",
     'btn_pay_show': "📋 Afficher l'adresse ({amount})",
     'pay_open_hint_address': '⏳ Vous avez un paiement de <b>{amount}</b> en cours : touchez ci-dessous pour revoir son adresse, ou choisissez un autre montant.',
     # QRIS through the owner's KaseraPay account (app/payments.py, provider kasera)
