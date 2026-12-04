@@ -2490,7 +2490,7 @@ async def test_email_codes():
     a number. Email codes were 59% of NumberHub's margin and no shop could sell them."""
     print("email codes")
     from app.bots.callbacks import Em
-    from app.bots.reseller import build_router
+    from app.bots.reseller import _tok, build_router
     own = 5131
     api = FakeNumberHub()
     r = await make_reseller(api, owner=own, bot_id=86501)
@@ -2791,7 +2791,19 @@ async def test_email_codes():
     await dp.feed_update(bot, tap(own, button(session, "Email codes: off")))
     check("switched on again", selling.email_on(await repo.get_reseller(r.id)))
 
-    # ── an API without email codes: no button ──
+    # ── a website's address typed in the search: its email codes, one tap away ──
+    await dp.feed_update(bot, msg(cust, "/start"))
+    await dp.feed_update(bot, msg(cust, "https://www.OpenAI.com/signup"))
+    check("a website's address typed in the search offers Email codes for that site",
+          button(session, "Email codes") == Em(a="site", i=0, t=_tok("openai.com")).pack(), str(labels()))
+    await dp.feed_update(bot, tap(cust, button(session, "Email codes")))
+    check("…and the tap opens that site's mailboxes",
+          labels()[:1] == ["✅ gmx.com · $0.04"], str(labels()))
+    await dp.feed_update(bot, msg(cust, "/start"))
+    await dp.feed_update(bot, msg(cust, "telegram"))
+    check("a plain name in the search offers no email button", button(session, "Email codes") is None, str(labels()))
+
+    # ── an API that lists no popular email sites: the button stays, any website can be typed ──
     api2 = FakeNumberHub()
     api2.email_has = False
     r2 = await make_reseller(api2, owner=5132, bot_id=86502)
@@ -2801,8 +2813,18 @@ async def test_email_codes():
     dp2 = Dispatcher(storage=MemoryStorage())
     dp2.include_router(build_router(r2.id))
     await dp2.feed_update(bot2, msg(93010, "/start"))
-    check("a shop whose API lists no email sites shows no Email codes button", button(session2, "Email codes") is None
-          and button(session2, "Buy") is not None)
+    check("a shop whose API lists no popular email sites still shows the Email codes button",
+          button(session2, "Email codes") == Em(a="home").pack() and button(session2, "Buy") is not None)
+    await dp2.feed_update(bot2, tap(93010, button(session2, "Email codes")))
+    labels2 = [b.text for row in session2.last_markup().inline_keyboard for b in row]
+    check("…which opens on Any website, with no line pointing at popular sites that are not there",
+          labels2[0] == "✍️ Any website" and len(labels2) == 2 and "paused" not in " ".join(session2.alerts()).lower()
+          and "Type the website's address" in session2.last_text()
+          and _table("en")["email_type_any"] not in session2.last_text(), f"{labels2} {session2.last_text()[:160]}")
+    await dp2.feed_update(bot2, msg(93010, "openai.com"))
+    check("…and a typed address opens its mailboxes",
+          [b.text for row in session2.last_markup().inline_keyboard for b in row][:1] == ["✅ gmx.com · $0.04"],
+          session2.last_text()[:160])
 
     # ── every language ──
     keys = ["btn_email", "email_pick_site", "email_none_found", "email_type_any", "email_typed_site",

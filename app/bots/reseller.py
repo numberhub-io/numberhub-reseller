@@ -347,7 +347,9 @@ async def menu_screen(reseller: Reseller, member: Member, lang: str, is_owner: b
     # said so and the menu did not mention it.
     kb.button(text=t(lang, "btn_search"), callback_data=Nav(to="search"))
     sizes = [2]
-    if selling.email_on(reseller) and await selling.email_sites(reseller):
+    # Any website can be typed, so the button does not wait for the list of the sites most
+    # asked for: when that list is empty or cannot be read, the screen still offers "Any website".
+    if selling.email_on(reseller):
         kb.button(text=t(lang, "btn_email"), callback_data=Em(a="home"))
         sizes.append(1)
     if selling.proxy_on(reseller) and await selling.proxy_packages(reseller):
@@ -856,8 +858,9 @@ def email_home_screen(lang: str, sites: list[dict], note: str = ""):
     n = len(sites[:EMAIL_SITES_SHOWN])
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     kb.adjust(1, *([2] * (n // 2) + ([1] if n % 2 else []) + [1]))
-    return ((note + "\n\n" if note else "") + t(lang, "email_pick_site") + "\n" + t(lang, "email_type_any"),
-            kb.as_markup())
+    # "Or tap one that is often asked for" only when there is one to tap.
+    tail = "\n" + t(lang, "email_type_any") if n else ""
+    return ((note + "\n\n" if note else "") + t(lang, "email_pick_site") + tail, kb.as_markup())
 
 
 def email_domains_screen(lang: str, site: dict, rows: list[dict], page: int = 0, only: list[int] | None = None):
@@ -1358,10 +1361,12 @@ def build_router(reseller_id: int) -> Router:
 
     # ── email codes ──
     async def _email_home(c: CallbackQuery, reseller: Reseller, lang: str, state: FSMContext) -> None:
-        sites = (await selling.email_sites(reseller))[:EMAIL_SITES_SHOWN] if selling.email_on(reseller) else []
-        if not sites:
+        if not selling.email_on(reseller):
             await c.answer(t(lang, "err_paused"), show_alert=True)
             return
+        # No popular sites (none listed, or the list could not be read): the screen keeps
+        # "Any website" and the line saying any address can be typed.
+        sites = (await selling.email_sites(reseller))[:EMAIL_SITES_SHOWN]
         await state.set_state(EmailForm.site)
         await state.update_data(em_sites=sites, em_site=None, em_domains=None)
         await _show(c, *email_home_screen(lang, sites))
@@ -2191,6 +2196,14 @@ def build_router(reseller_id: int) -> Router:
             label = f"{icon(s['code'])} {name}" if s["code"] in POPULAR_CODES else name
             kb.button(text=label[:36], callback_data=Svc(code=s["code"], page=0))
         tail = []
+        site = selling.email_site(raw) if selling.email_on(reseller) else None
+        if site:
+            # A website's address typed in the search: its email codes are one tap away. It used
+            # to answer "nothing found" with no word that a mailbox can be had for any website.
+            await state.update_data(em_sites=[{"site": site, "name": site, "typed": True}], em_site=None,
+                                    em_domains=None)
+            kb.button(text=t(lang, "btn_email"), callback_data=Em(a="site", i=0, t=_tok(site)))
+            tail.append(1)
         if svc_code:
             # Typed on a country list and matched nothing there: the way back to it.
             kb.button(text=t(lang, "btn_back"), callback_data=Svc(code=svc_code, page=0))
