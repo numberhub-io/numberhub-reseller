@@ -104,7 +104,11 @@ INVOICE_MINUTES = 60
 LATE_GRACE = dt.timedelta(hours=6)
 OPEN_PER_MEMBER = 3          # unpaid links one customer may have at once
 PER_DAY_PER_MEMBER = 10      # links one customer may open in 24 h
-PER_DAY_PER_SHOP = 300       # built-in payment addresses left unpaid that one shop may open in 24 h
+# Built-in payment addresses left unpaid that one shop may open in 24 h. Each is a live
+# deposit at the gateway, and its pool hands addresses out again later. A real shop opens
+# a few a day; a script with many new Telegram accounts opened dozens a day through one
+# shop and paid none, which the old ceiling of 300 never slowed.
+PER_DAY_PER_SHOP = 20
 # A built-in address lives 3 hours, not 60 minutes: a withdrawal from an exchange can
 # take most of an hour, and money that reaches an address after it ended is lost (the
 # gateway hands the address to someone else later).
