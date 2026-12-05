@@ -1785,6 +1785,13 @@ async def test_builtin_payments():
     why = await refused(payments.open_link(r, mem2.id, payments.NUMBERHUB, D("5"), "usdt_tron"))
     payments.PER_DAY_PER_SHOP = before
     check("the shop's daily ceiling stops new addresses", "too many payment addresses" in why, why)
+    sent_before = len(to(OWNER))
+    payments._owner_warned.clear()
+    await payments.warn_owner_once(bot, r, payments.NUMBERHUB, why)
+    told = to(OWNER)[sent_before:]
+    check("the owner is told it is the daily ceiling (when room comes back), not sent to check the API key",
+          len(told) == 1 and f"{payments.PER_DAY_PER_SHOP} unpaid payment addresses" in told[0]
+          and "pass 24 hours" in told[0] and "API key" not in told[0], told)
     why = await refused(payments.open_link(r, mem2.id, payments.NUMBERHUB, D("5"), "xrp"))
     check("an unknown network is refused before anything is opened", "unknown network" in why, why)
     p6 = await payments.open_link(r, mem2.id, payments.NUMBERHUB, D("6"), "usdt_tron")
