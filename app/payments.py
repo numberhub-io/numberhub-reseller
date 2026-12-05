@@ -109,6 +109,7 @@ PER_DAY_PER_MEMBER = 10      # links one customer may open in 24 h
 # a few a day; a script with many new Telegram accounts opened dozens a day through one
 # shop and paid none, which the old ceiling of 300 never slowed.
 PER_DAY_PER_SHOP = 20
+CEILING_REFUSAL = "this shop opened too many payment addresses today"   # PayError of that ceiling
 # A built-in address lives 3 hours, not 60 minutes: a withdrawal from an exchange can
 # take most of an hour, and money that reaches an address after it ended is lost (the
 # gateway hands the address to someone else later).
@@ -655,6 +656,14 @@ async def warn_owner_once(bot, reseller: Reseller, provider: str, why: str) -> N
     _owner_warned[key] = time.monotonic()
     from app.selling import send
     from app.texts import esc
+    if provider == NUMBERHUB and why == CEILING_REFUSAL:
+        # The key is fine here: the shop reached its daily ceiling of unpaid addresses.
+        await send(bot, reseller.owner_id,
+                   "⚠️ <b>A customer could not get a payment address</b>: your shop has "
+                   f"{PER_DAY_PER_SHOP} unpaid payment addresses from the last 24 hours, the most it may "
+                   "open. New ones can be opened as payments arrive or as those addresses pass 24 hours.\n\n"
+                   "Many unpaid addresses opened by new accounts is usually a script, not customers.")
+        return
     if provider == NUMBERHUB:
         await send(bot, reseller.owner_id,
                    f"⚠️ <b>A customer could not get a payment address</b>: {esc(why)}\n\n"
@@ -721,7 +730,7 @@ async def _open_builtin(reseller: Reseller, member_id: int, amount: Decimal, met
     if await repo.payments_today_shop(reseller.id, NUMBERHUB) >= PER_DAY_PER_SHOP:
         # Each address is a live deposit at the gateway: a script with many Telegram
         # accounts must not be able to open them without end.
-        raise PayError("this shop opened too many payment addresses today")
+        raise PayError(CEILING_REFUSAL)
     cover = await backing(reseller)
     if cover is None:
         raise PayError("NumberHub could not be reached")
