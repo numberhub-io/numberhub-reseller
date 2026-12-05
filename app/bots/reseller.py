@@ -1410,6 +1410,9 @@ def build_router(reseller_id: int) -> Router:
         sites, site, rows = data.get("em_sites") or [], data.get("em_site"), data.get("em_domains") or []
         made_for = callback_data.t
         if a == "site" and 0 <= i < len(sites) and made_for == _tok(sites[i]["site"]):
+            # Opened from the general search too, where no state is set: on the mailbox list a
+            # typed name ("gmail") must filter the mailboxes, not search the apps.
+            await state.set_state(EmailForm.site)
             await _email_domains(c, reseller, lang, state, sites[i])
         elif a == "doms" and site and made_for == _tok(site["site"]):
             await _email_domains(c, reseller, lang, state, site, page=i)      # i = the page of the list
@@ -2196,7 +2199,9 @@ def build_router(reseller_id: int) -> Router:
             label = f"{icon(s['code'])} {name}" if s["code"] in POPULAR_CODES else name
             kb.button(text=label[:36], callback_data=Svc(code=s["code"], page=0))
         tail = []
-        site = selling.email_site(raw) if selling.email_on(reseller) else None
+        # The address is read from the whole text: `raw` is cut to 40 characters for display,
+        # and a cut address can be another site ("…aaaa.com.au" → "…aaaa.com").
+        site = selling.email_site(m.text) if selling.email_on(reseller) else None
         if site:
             # A website's address typed in the search: its email codes are one tap away. It used
             # to answer "nothing found" with no word that a mailbox can be had for any website.

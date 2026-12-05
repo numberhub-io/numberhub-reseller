@@ -2487,7 +2487,7 @@ async def test_paid_left():
 
 async def test_email_codes():
     """Email codes in a shop (2026-11-24): a mailbox for one verification mail, sold like
-    a number. Email codes were 59% of NumberHub's margin and no shop could sell them."""
+    a number. No shop could sell them before."""
     print("email codes")
     from app.bots.callbacks import Em
     from app.bots.reseller import _tok, build_router
@@ -2799,9 +2799,20 @@ async def test_email_codes():
     await dp.feed_update(bot, tap(cust, button(session, "Email codes")))
     check("…and the tap opens that site's mailboxes",
           labels()[:1] == ["✅ gmx.com · $0.04"], str(labels()))
+    await dp.feed_update(bot, msg(cust, "hotmail"))
+    check("…where a typed name filters the mailboxes, not the apps (opened from the search, no state before)",
+          labels()[:1] == ["✉️ hotmail.com · $0.07"] and not any("gmx" in x for x in labels()), str(labels()))
     await dp.feed_update(bot, msg(cust, "/start"))
     await dp.feed_update(bot, msg(cust, "telegram"))
     check("a plain name in the search offers no email button", button(session, "Email codes") is None, str(labels()))
+    long_site = "a" * 36 + ".com.au"
+    await dp.feed_update(bot, msg(cust, "/start"))
+    await dp.feed_update(bot, msg(cust, long_site))
+    check("a long address keeps its whole name: the button is for it, not for a cut \"….com\"",
+          button(session, "Email codes") == Em(a="site", i=0, t=_tok(long_site)).pack(), str(labels()))
+    await dp.feed_update(bot, tap(cust, button(session, "Email codes")))
+    check("…and the mailbox screen is for that very site (\".com.au\", not a cut \".com\")",
+          long_site in session.last_text(), session.last_text()[:160])
 
     # ── an API that lists no popular email sites: the button stays, any website can be typed ──
     api2 = FakeNumberHub()
