@@ -378,15 +378,26 @@ async def menu_screen(reseller: Reseller, member: Member, lang: str, is_owner: b
         kb.button(text=t(lang, "btn_topup"), callback_data=Nav(to="deposit"))     # it was two taps away
         sizes.append(1)
     kb.button(text=t(lang, "btn_language"), callback_data=Nav(to="lang"))
+    kb.button(text=t(lang, "btn_terms"), callback_data=Nav(to="terms"))
+    sizes.append(2)
     help_url = support_url(reseller)
     if help_url:
         kb.button(text=t(lang, "btn_support"), url=help_url)
-    sizes.append(2 if help_url else 1)
+        sizes.append(1)
     if is_owner:
         kb.button(text="⚙️ Admin panel", callback_data=Adm(a="home"))
         sizes.append(1)
     kb.adjust(*sizes)
     return text, kb.as_markup()
+
+
+def terms_screen(lang: str):
+    """The terms of use: how payment, cancelling, rentals, eSIM, proxies and the
+    balance work, so the same questions need no answer by hand."""
+    orders = t(lang, "btn_orders").split(" ", 1)[-1]
+    kb = InlineKeyboardBuilder()
+    kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
+    return t(lang, "terms_text", orders=orders), kb.as_markup()
 
 
 async def display_name(reseller: Reseller, code: str) -> str:
@@ -1219,6 +1230,8 @@ def build_router(reseller_id: int) -> Router:
             await _show(c, *search_screen(lang))
         elif to == "orders":
             await _show(c, *await orders_screen(member, lang))
+        elif to == "terms":
+            await _show(c, *terms_screen(lang))
         elif to in ("balance", "support"):   # support lives on the balance screen now
             await _show(c, *balance_screen(reseller, member, lang))
         elif to == "deposit" and payments.connected(reseller):
@@ -1253,6 +1266,10 @@ def build_router(reseller_id: int) -> Router:
     @r.message(Command("orders"))
     async def cmd_orders(m: Message, member: Member, lang: str):
         await _show(m, *await orders_screen(member, lang))
+
+    @r.message(Command("terms"))
+    async def cmd_terms(m: Message, lang: str):
+        await _show(m, *terms_screen(lang))
 
     @r.callback_query(OrdPage.filter())
     async def orders_page(c: CallbackQuery, callback_data: OrdPage, member: Member, lang: str):
