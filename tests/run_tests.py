@@ -6757,6 +6757,39 @@ async def test_orders_history():
           f"{len(every)} of {len(sms) + 5}")
 
 
+async def test_terms():
+    """The terms of use: a menu button and /terms, in every language, saying how the
+    shop really works (cancelling, rentals, eSIM, proxies, balance)."""
+    print("terms of use")
+    from app.bots.callbacks import Nav
+    from app.bots.reseller import build_router, menu_screen, terms_screen
+    from app.i18n import LANGS
+    api = FakeNumberHub()
+    r = await make_reseller(api, bot_id=8304)
+    m = await member(r, ALICE + 888, "1")
+    text, kb = await menu_screen(r, m, "en", False)
+    flat = [b for row in kb.inline_keyboard for b in row]
+    check("the menu has a Terms button", any(b.callback_data == Nav(to="terms").pack() and "Terms" in b.text for b in flat))
+    for code in LANGS:
+        body, _ = terms_screen(code)
+        orders = t(code, "btn_orders").split(" ", 1)[-1]
+        check(f"{code}: the terms render, name the My orders button, nothing left unfilled",
+              "{" not in body and orders in body and body.count("<b>") == 11 and len(body) < 4096, body[:60])
+    en, _ = terms_screen("en")
+    check("the terms say how cancelling and rentals really work",
+          "about 2 minutes" in en and "from 2 to 20 minutes" in en and "No code, no charge" in en)
+    session = FakeSession()
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+    await dp.feed_update(bot, tap(ALICE + 888, Nav(to="terms").pack()))
+    check("tapping Terms shows them", "Terms of use" in session.last_text(), session.last_text()[:60])
+    await dp.feed_update(bot, msg(ALICE + 888, "/terms"))
+    check("/terms shows them too", "Terms of use" in session.last_text(), session.last_text()[:60])
+    runtime._bots.pop(r.id, None)
+
+
 async def main():
     await init_db()
     test_prices()
@@ -6771,7 +6804,7 @@ async def main():
                test_back_to_the_purchase,
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
                test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
-               test_why_after_cancel, test_get_number_now, test_orders_history):
+               test_why_after_cancel, test_get_number_now, test_orders_history, test_terms):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001
