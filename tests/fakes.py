@@ -430,6 +430,7 @@ class FakeNumberHub:
             return self._json(400, {"error": "idempotency_key_required"})
         if key in self.idem:
             _, prev = self.idem[key]
+            self._maybe_lose(request)
             return httpx.Response(prev["status"], json=prev["body"], headers={"Idempotency-Replayed": "true"})
         body = json.loads(request.content)
         self.now_bodies.append(body)
@@ -452,6 +453,7 @@ class FakeNumberHub:
                 o["status"], o["phone"] = "waiting", f"1555777{nh_id}"
             status, out = 200, {"result": "filled" if self.now_fills else "waiting", "number": self.public(o)}
         self.idem[key] = (hash(request.content), {"status": status, "body": out})
+        self._maybe_lose(request)
         return self._json(status, out)
 
     def _buy(self, request: httpx.Request) -> httpx.Response:

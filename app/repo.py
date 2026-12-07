@@ -364,7 +364,12 @@ async def apply_nh_state(order_id: int, nh: dict) -> tuple[bool, int]:
             vals.pop("messages", None)
             vals.pop("refund_until", None)
         new = vals["status"]
-        if cur.status in Order.TERMINAL or _rank(new) < _rank(cur.status):
+        if _rank(new) < _rank(cur.status):
+            # A copy read before a newer state was stored (a list fetched before
+            # "Get a number now" found the number, or before a cancel): its number,
+            # times and price are older too, and would blank the number just shown.
+            return False, had
+        if cur.status in Order.TERMINAL:
             vals["status"] = cur.status
         changed = vals["status"] != cur.status
         # Only over the state we read: a cancel that landed meanwhile wins.

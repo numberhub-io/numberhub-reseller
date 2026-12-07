@@ -1778,6 +1778,7 @@ async def note_now_offer(reseller: Reseller, order: Order, nh: dict) -> None:
     (never below what the customer already holds: a fixed price stays as it is)."""
     nh_now = dec(nh.get("price_now")) if isinstance(nh, dict) else Decimal("0")
     if (not isinstance(nh, dict) or getattr(order, "kind", "sms") != "sms"
+            or getattr(order, "status", "pending") != "pending"
             or str(nh.get("status") or "") != "pending" or not nh_now.is_finite() or nh_now <= 0):
         _now_offers.pop(order.id, None)
         return
@@ -1795,6 +1796,8 @@ async def get_number_now(reseller: Reseller, member: Member, order_id: int,
     paid by the shop, never by the customer)."""
     cli = client_for(reseller.id)
     order = await repo.get_order(order_id)
+    if order is not None and order.member_id == member.id and order.status in ("waiting", "received"):
+        return False, "found"
     if (order is None or order.member_id != member.id or getattr(order, "kind", "sms") != "sms"
             or order.status != "pending" or order.settled != Order.UNSETTLED or not order.nh_id):
         return False, "closed"
@@ -1828,9 +1831,17 @@ async def get_number_now(reseller: Reseller, member: Member, order_id: int,
         try:
             resp = await cli.number_now(order.nh_id, nh_now, f"now-{order.nh_id}-{uuid.uuid4().hex[:20]}")
         except TransportError as exc:
-            log.warning("reseller %s order %s: get-a-number-now outcome unknown (%s); the customer's price stays",
-                        reseller.id, order.id, exc.code)
-            return False, "busy"
+            # The outcome is not known: the number itself says whether it moved.
+            try:
+                after = await cli.number(order.nh_id)
+            except NumberHubError:
+                after = None
+            if not isinstance(after, dict) or dec(after.get("price")) != nh_now:
+                log.warning("reseller %s order %s: get-a-number-now outcome unknown (%s); the customer's price stays",
+                            reseller.id, order.id, exc.code)
+                return False, "busy"
+            status = str(after.get("status") or "")
+            resp = {"result": "waiting" if status == "pending" else "filled", "number": after}
         except NumberHubError as exc:
             moved = exc.data.get("number") if isinstance(exc.data, dict) else None
             if isinstance(moved, dict):
@@ -1838,6 +1849,11 @@ async def get_number_now(reseller: Reseller, member: Member, order_id: int,
                 await note_now_offer(reseller, order, moved)
             if exc.status == 401:
                 await key_rejected(reseller.id, cli)
+            elif exc.code == "insufficient_funds":
+                # The shop's own NumberHub balance: the owner is told, as for a purchase.
+                await warn_owner(reseller, "low_balance")
+            elif exc.code == "daily_spend_limit_exceeded":
+                await warn_owner(reseller, "daily_limit")
             return False, {"price_changed": "price_changed", "no_offer": "no_offer",
                            "not_pending": "closed"}.get(exc.code, "busy")
         await repo.apply_nh_state(order.id, resp["number"])

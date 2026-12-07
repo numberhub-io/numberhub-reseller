@@ -6603,7 +6603,7 @@ async def test_get_number_now():
     check("the found card has no offer", not [b for row in order_card(m, o)[1].inline_keyboard for b in row
                                                 if (b.callback_data or "").startswith("on:")])
     ok, why = await selling.get_number_now(r, m, o.id, D("0.52"))
-    check("a second tap does nothing", not ok and why == "closed" and len(api.now_bodies) == 1)
+    check("a second tap does nothing (the number is there)", not ok and why == "found" and len(api.now_bodies) == 1)
 
     api.set_status(o.nh_id, "received", "424242")
     await selling.sync_reseller(r)
@@ -6640,6 +6640,45 @@ async def test_get_number_now():
     check("still queued after the move: the price follows, the queue goes on",
           ok and why == "waiting" and q.status == "pending" and q.member_price == D("0.59"),
           f"{why} {q.status} {q.member_price}")
+
+    async def queued_with_offer(who=None):
+        x = await selling.buy(r, who or m, "wa", "6", None)
+        api.now_offers[x.nh_id] = "0.40"
+        await selling.sync_reseller(r)
+        return x
+
+    api.now_fills = True
+    s = await queued_with_offer()
+    stale = api.public(api.orders[s.nh_id])           # a list row read before the tap
+    ok, why = await selling.get_number_now(r, m, s.id, D("0.52"))
+    found = await repo.get_order(s.id)
+    changed, _ = await repo.apply_nh_state(s.id, stale)
+    after = await repo.get_order(s.id)
+    check("a list read before the tap does not blank the number it found",
+          ok and not changed and after.status == "waiting" and after.phone and after.phone == found.phone
+          and after.nh_price == D("0.40"), f"{after.status} {after.phone} {after.nh_price}")
+    await selling.note_now_offer(r, after, stale)
+    check("…nor bring the offer back", selling.now_offer(after) is None)
+    ok, why = await selling.get_number_now(r, m, s.id, D("0.52"))
+    check("a tap on a number already found says so", not ok and why == "found")
+
+    u = await queued_with_offer()
+    api.lose_replies = 3                               # NumberHub moved it; every reply is lost
+    ok, why = await selling.get_number_now(r, m, u.id, D("0.52"))
+    u = await repo.get_order(u.id)
+    check("a lost reply: the number is read, and the customer's price follows NumberHub's move",
+          ok and why == "found" and api.orders[u.nh_id]["price"] == "0.40" and u.member_price == D("0.52")
+          and len([b for b in api.now_bodies if b == {"max_price": "0.40"}]) >= 1, f"{why} {u.member_price}")
+
+    carol = await member(r, 6009, "5")
+    w = await queued_with_offer(carol)
+    wallet, api.wallet = api.wallet, api.held          # the shop's own NumberHub balance is used up
+    selling._owner_warned.pop((r.id, "low_balance"), None)
+    ok, why = await selling.get_number_now(r, carol, w.id, D("0.52"))
+    api.wallet = wallet
+    check("the shop's own balance refuses: the customer hears 'busy', the owner is warned",
+          not ok and why == "busy" and (r.id, "low_balance") in selling._owner_warned
+          and (await repo.get_order(w.id)).member_price == D("0.33"))
 
 
 async def main():
