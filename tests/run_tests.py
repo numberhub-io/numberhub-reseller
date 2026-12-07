@@ -6787,6 +6787,9 @@ async def test_terms():
     check("tapping Terms shows them", "Terms of use" in session.last_text(), session.last_text()[:60])
     await dp.feed_update(bot, msg(ALICE + 888, "/terms"))
     check("/terms shows them too", "Terms of use" in session.last_text(), session.last_text()[:60])
+    from app.runtime import COMMANDS
+    check("/terms is in the bot's command list (Telegram's Menu button)", [c.command for c in COMMANDS][-1] == "terms",
+          str([c.command for c in COMMANDS]))
     runtime._bots.pop(r.id, None)
 
 
