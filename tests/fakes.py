@@ -775,6 +775,15 @@ class FakeSession(BaseSession):
                 return m.reply_markup
         return None
 
+    def last_to(self, chat_id: int):
+        """(text, reply_markup) of the latest message sent or edited in one chat. A notice
+        to the shop owner sent at the same moment (a first purchase) does not hide the
+        customer's own screen, as it can with last_text()."""
+        for m in reversed(self.requests):
+            if isinstance(m, (SendMessage, EditMessageText)) and m.chat_id == chat_id:
+                return m.text or "", m.reply_markup
+        return "", None
+
 
 def fake_bot(session: FakeSession) -> Bot:
     from aiogram.client.default import DefaultBotProperties

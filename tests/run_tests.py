@@ -3461,8 +3461,6 @@ async def test_proxy_data():
     m = await member(r, cust, "5.00")
     labels = lambda: [b.text for row in (session.last_markup().inline_keyboard if session.last_markup() else [])  # noqa: E731
                       for b in row]
-    urls = lambda: [b.url for row in (session.last_markup().inline_keyboard if session.last_markup() else [])     # noqa: E731
-                    for b in row if b.url]
     wallet0 = api.wallet
 
     async def state_of(mem):
@@ -3490,7 +3488,9 @@ async def test_proxy_data():
           and o.settled == Order.CHARGED and o.country == "5" and o.nh_price == D("2.45"), str(await state_of(m)))
     check("one purchase at the wallet, for exactly this package at the wallet's price, paid there at once",
           api.proxy_bodies == [{"gb": 5, "max_price": "2.45"}] and api.wallet == wallet0 - D("2.45") and api.held == 0)
-    text = session.last_text()
+    # The customer's own chat: the owner's first-purchase notice can be sent after the card.
+    text, card = session.last_to(cust)
+    card_urls = [b.url for row in (card.inline_keyboard if card else []) for b in row if b.url]
     check("the card says how to connect, the address in numbers, the ready lines and what is left",
           "Proxy data · 5 GB" in text and "Host: <code>203.0.113.7</code>" in text
           and "<code>8080</code> (HTTP) or <code>1080</code> (SOCKS5)" in text and f"Login: <code>{o.phone}</code>" in text
@@ -3498,8 +3498,8 @@ async def test_proxy_data():
           and "Used 0.00 GB of 5.00 GB, 5.00 GB left" in text and "Works until" in text and "days left)" in text
           and "Paid: $3.19" in text and "wallet.example" not in text, text[:400])
     check("one tap sets it up in Telegram, with the address in numbers",
-          bool(urls()) and urls()[0].startswith(f"https://t.me/socks?server=203.0.113.7&port=1080&user={o.phone}&pass=Pw"),
-          str(urls()))
+          bool(card_urls) and card_urls[0].startswith(f"https://t.me/socks?server=203.0.113.7&port=1080&user={o.phone}&pass=Pw"),
+          str(card_urls))
     await dp.feed_update(bot, tap(cust, Nav(to="orders").pack()))
     check("My orders lists the package", any("🌐 5 GB · $3.19" in x for x in labels()), str(labels()))
     await dp.feed_update(bot, tap(cust, button(session, "5 GB")))
