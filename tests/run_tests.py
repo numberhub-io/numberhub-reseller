@@ -6548,6 +6548,100 @@ def selling_card(member_, order):
     return texts.order_card(member_, order)
 
 
+async def test_get_number_now():
+    """A queued number whose price has no numbers: NumberHub's `price_now` becomes a
+    button at the shop's markup; the tap moves the number at NumberHub first and only
+    then raises the customer's price, never above the one on the button."""
+    print("get a number now")
+    from app.bots.callbacks import OrdNow
+    from app.texts import order_card
+    api = FakeNumberHub()
+    api.countries["wa"][1]["in_stock"] = False        # Indonesia: the cheap price has no numbers
+    r = await make_reseller(api, bot_id=8301)
+    m = await member(r, ALICE, "5")
+    o = await selling.buy(r, m, "wa", "6", None)
+    check("queued at the list price", o.status == "pending" and o.member_price == D("0.33")
+          and (await repo.get_member(m.id)).held == D("0.33"), f"{o.status} {o.member_price}")
+    text, kb = order_card(m, o)
+    flat = [b for row in kb.inline_keyboard for b in row]
+    check("no offer yet: no button, no line",
+          not any((b.callback_data or "").startswith("on:") for b in flat) and "0.52" not in text)
+
+    api.now_offers[o.nh_id] = "0.40"
+    await selling.sync_reseller(r)
+    o = await repo.get_order(o.id)
+    check("the sync reads price_now at the shop's markup", selling.now_offer(o) == D("0.52"), str(selling.now_offer(o)))
+    text, kb = order_card(m, o)
+    flat = [b for row in kb.inline_keyboard for b in row]
+    now_btn = [b for b in flat if (b.callback_data or "").startswith("on:")]
+    check("the card says why and offers the price on its own row",
+          now_btn and "0.52" in now_btn[0].text and "0.33" in text and "0.52" in text
+          and len(kb.inline_keyboard[0]) == 1, text[-200:])
+    check("the button carries its price", OrdNow.unpack(now_btn[0].callback_data).p == 52)
+
+    ok, why = await selling.get_number_now(r, m, o.id, D("0.49"))
+    check("a different price on the button: nothing moves", not ok and why == "price_changed"
+          and not api.now_bodies and (await repo.get_order(o.id)).member_price == D("0.33"))
+
+    poor = await member(r, BOB, "0.40")
+    p = await selling.buy(r, poor, "wa", "6", None)
+    api.now_offers[p.nh_id] = "0.40"
+    await selling.sync_reseller(r)
+    ok, why = await selling.get_number_now(r, poor, p.id, D("0.52"))
+    check("the customer's credit does not cover it: nothing asked of NumberHub",
+          not ok and why == "funds" and not api.now_bodies)
+
+    held_before = api.held
+    ok, why = await selling.get_number_now(r, m, o.id, D("0.52"))
+    o = await repo.get_order(o.id)
+    mm = await repo.get_member(m.id)
+    check("moved at NumberHub, number found, the customer's price and hold follow",
+          ok and why == "found" and api.orders[o.nh_id]["price"] == "0.40"
+          and api.held == held_before + D("0.15") and api.now_bodies[-1] == {"max_price": "0.40"}
+          and o.member_price == D("0.52") and mm.held == D("0.52") and o.status == "waiting",
+          f"{why} {o.member_price} {mm.held} {o.status}")
+    check("the found card has no offer", not [b for row in order_card(m, o)[1].inline_keyboard for b in row
+                                                if (b.callback_data or "").startswith("on:")])
+    ok, why = await selling.get_number_now(r, m, o.id, D("0.52"))
+    check("a second tap does nothing", not ok and why == "closed" and len(api.now_bodies) == 1)
+
+    api.set_status(o.nh_id, "received", "424242")
+    await selling.sync_reseller(r)
+    mm = await repo.get_member(m.id)
+    check("the code: charged exactly the price on the button", mm.balance == D("4.48") and mm.held == 0,
+          f"{mm.balance}/{mm.held}")
+
+    q = await selling.buy(r, m, "wa", "6", None)
+    api.now_offers[q.nh_id] = "0.40"
+    await selling.sync_reseller(r)
+    api.now_offers.pop(q.nh_id)
+    ok, why = await selling.get_number_now(r, m, q.id, D("0.52"))
+    check("the offer went before the tap: told, nothing moves", not ok and why == "no_offer"
+          and (await repo.get_order(q.id)).member_price == D("0.33") and selling.now_offer(q) is None)
+
+    api.now_offers[q.nh_id] = "0.40"
+    await selling.sync_reseller(r)
+    api.now_fills = False
+    real = api._now
+
+    def refuse_then(req, nh_id):
+        api.now_offers[nh_id] = "0.45"                 # the price moved between the read and the tap
+        return real(req, nh_id)
+
+    api._now = refuse_then
+    ok, why = await selling.get_number_now(r, m, q.id, D("0.52"))
+    api._now = real
+    q = await repo.get_order(q.id)
+    check("NumberHub's price moved meanwhile: refused, the new offer is kept for the redraw",
+          not ok and why == "price_changed" and q.member_price == D("0.33")
+          and selling.now_offer(q) == D("0.59"), str(selling.now_offer(q)))
+    ok, why = await selling.get_number_now(r, m, q.id, D("0.59"))
+    q = await repo.get_order(q.id)
+    check("still queued after the move: the price follows, the queue goes on",
+          ok and why == "waiting" and q.status == "pending" and q.member_price == D("0.59"),
+          f"{why} {q.status} {q.member_price}")
+
+
 async def main():
     await init_db()
     test_prices()
@@ -6562,7 +6656,7 @@ async def main():
                test_back_to_the_purchase,
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
                test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
-               test_why_after_cancel):
+               test_why_after_cancel, test_get_number_now):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

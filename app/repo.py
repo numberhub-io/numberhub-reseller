@@ -415,6 +415,34 @@ async def fail_order(order_id: int, reason: str | None = None) -> bool:
         return True
 
 
+async def raise_member_price(order_id: int, old_price: Decimal, new_price: Decimal) -> bool:
+    """"Get a number now" went through at NumberHub: the order's price becomes the one
+    on the customer's button and their hold rises by the difference, in ONE
+    transaction, only while the order is unsettled at the price that was read. False
+    = nothing changed (settled meanwhile, already raised, or the credit is no longer
+    there); the shop then pays the difference itself, the customer never more."""
+    diff = (Decimal(new_price) - Decimal(old_price)).quantize(Decimal("0.01"))
+    if not diff.is_finite() or diff <= 0:
+        return False
+    async with session_factory() as s:
+        o = await s.get(Order, order_id)
+        if o is None:
+            return False
+        res = await s.execute(update(Order).where(
+            Order.id == order_id, Order.settled == Order.UNSETTLED,
+            money2(Order.member_price) == float(Decimal(old_price).quantize(Decimal("0.01"))),
+        ).values(member_price=Decimal(new_price), updated_at=_now()))
+        if res.rowcount != 1:
+            await s.rollback()
+            return False
+        hold = await s.execute(_hold_stmt(o.member_id, diff))
+        if hold.rowcount != 1:
+            await s.rollback()
+            return False
+        await s.commit()
+        return True
+
+
 async def first_charge_order(member_id: int) -> int | None:
     """The order of this customer's FIRST charge (selling.note_first_sale): the lowest
     charge row. Rows are written inside the settling transaction and SQLite has one

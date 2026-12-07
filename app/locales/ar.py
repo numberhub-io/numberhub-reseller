@@ -263,4 +263,12 @@ T = {
     "nc_try": "👇 الأفضل في توصيل رموز <b>{service}</b> الآن:",
     "btn_nc_all": "🌍 كل الدول",
     "btn_why_no_code": "❓ لماذا لم يصل الرمز؟",
+    # a queued number: the price at which numbers are there now
+    "card_now_hint": '⚡ لا يوجد رقم بسعر {held} الآن. تتوفر أرقام بسعر {price}: اضغط الزر للحصول على رقم الآن. تدفع فقط إذا وصل الرمز.',
+    "btn_get_now": '⚡ احصل على رقم الآن · {price}',
+    "toast_now_found": '✅ تم العثور على رقم!',
+    "toast_now_waiting": 'طلبك يحجز الآن {price}. ما زلنا نبحث: ستحصل على أول رقم بهذا السعر.',
+    "toast_now_no_offer": 'لا يوجد سعر آخر تتوفر فيه أرقام الآن. نواصل البحث بسعرك.',
+    "toast_now_price_changed": 'تغيّر السعر. إليك السعر الجديد.',
+    "toast_now_funds": 'رصيدك لا يغطي {price}. اشحن رصيدك ثم اضغط مرة أخرى.',
 }
