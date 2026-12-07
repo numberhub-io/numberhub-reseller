@@ -587,10 +587,44 @@ async def stale_buying(older_than_sec: int = 300) -> list[Order]:
         return list((await s.execute(q)).scalars())
 
 
-async def member_orders(member_id: int, limit: int = 10) -> list[Order]:
+async def member_orders(member_id: int, limit: int = 10, offset: int = 0,
+                        exclude: tuple[int, ...] = ()) -> list[Order]:
     async with session_factory() as s:
-        q = (select(Order).where(Order.member_id == member_id, Order.status != Order.FAILED)
-             .order_by(Order.created_at.desc()).limit(limit))
+        q = select(Order).where(Order.member_id == member_id, Order.status != Order.FAILED)
+        if exclude:
+            q = q.where(Order.id.not_in(list(exclude)))
+        q = q.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit).offset(offset)
+        return list((await s.execute(q)).scalars())
+
+
+async def member_order_count(member_id: int, exclude: tuple[int, ...] = ()) -> int:
+    async with session_factory() as s:
+        q = select(func.count()).select_from(Order).where(Order.member_id == member_id,
+                                                          Order.status != Order.FAILED)
+        if exclude:
+            q = q.where(Order.id.not_in(list(exclude)))
+        return int((await s.execute(q)).scalar_one())
+
+
+IN_USE_ESIM_DAYS = 90
+
+
+async def member_in_use(member_id: int, limit: int = 10) -> list[Order]:
+    """What a customer is still using and needs to open again: an active proxy package
+    (its login and password are on its card), a running rental, an eSIM delivered in
+    the last IN_USE_ESIM_DAYS days (its QR). "My orders" pins these above the history:
+    with only the 10 newest orders listed, a proxy bought before 10 numbers could no
+    longer be opened from the bot at all."""
+    now = _now()
+    since = now - dt.timedelta(days=IN_USE_ESIM_DAYS)
+    async with session_factory() as s:
+        q = select(Order).where(Order.member_id == member_id, or_(
+            and_(Order.kind == "proxy", Order.status == "received",
+                 or_(Order.expires_at.is_(None), Order.expires_at > now)),
+            and_(Order.kind == "rent", Order.status.in_(("waiting", "received"))),
+            and_(Order.kind == "esim", Order.status.in_(("waiting", "received", "completed")),
+                 Order.created_at >= since),
+        )).order_by(Order.created_at.desc(), Order.id.desc()).limit(limit)
         return list((await s.execute(q)).scalars())
 
 

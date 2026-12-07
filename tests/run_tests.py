@@ -2883,6 +2883,11 @@ async def test_paused_shop():
         check("no new sales while paused", e.reason == "paused")
     await dp.feed_update(bot, tap(ALICE + 300, Ord(a="view", id=order.id).pack()))
     check("…but a customer can still open the order they have", "+1555000" in session.last_text())
+    from app.bots.callbacks import Nav
+    await dp.feed_update(bot, tap(ALICE + 300, Nav(to="orders").pack()))
+    check("…and their order list, to find it again", "recent orders" in session.last_text(), session.last_text()[:80])
+    await dp.feed_update(bot, msg(ALICE + 300, "/orders"))
+    check("…also with /orders", "recent orders" in session.last_text(), session.last_text()[:80])
     api.set_status(order.nh_id, "received", "778899")
     await selling.sync_reseller(r)
     mm = await repo.get_member(m.id)
@@ -6688,6 +6693,70 @@ async def test_get_number_now():
           and (await repo.get_order(w.id)).member_price == D("0.33"))
 
 
+async def test_orders_history():
+    """My orders: a proxy bought before ten other orders could no longer be opened from
+    the bot (only the 10 newest were listed), and with it its login and password."""
+    print("my orders: what is in use stays on top, older orders on pages")
+    import datetime as _dt
+    from sqlalchemy import update
+    from app.db import session_factory
+    from app.bots.callbacks import OrdPage
+    from app.bots.reseller import orders_screen
+    api = FakeNumberHub()
+    r = await make_reseller(api, bot_id=8303)
+    m = await member(r, ALICE + 777, "5")
+    now = _dt.datetime.now(_dt.timezone.utc)
+
+    async def mk(kind, status, age, **extra):
+        o = await repo.create_order(reseller_id=r.id, member_id=m.id, kind=kind, service=extra.pop("service", "wa"),
+                                    country=extra.pop("country", "187"), member_price=D("0.30"))
+        async with session_factory() as s:
+            await s.execute(update(Order).where(Order.id == o.id)
+                            .values(status=status, created_at=now - age, **extra))
+            await s.commit()
+        return o.id
+
+    proxy = await mk("proxy", "received", _dt.timedelta(days=20), service="proxy", country="5",
+                     phone="login1", expires_at=now + _dt.timedelta(days=10))
+    old_proxy = await mk("proxy", "completed", _dt.timedelta(days=40), service="proxy", country="1",
+                         phone="login0", expires_at=now - _dt.timedelta(days=10))
+    esim = await mk("esim", "completed", _dt.timedelta(days=12), service="US1G7")
+    old_esim = await mk("esim", "completed", _dt.timedelta(days=120), service="US5G30")
+    rent = await mk("rent", "waiting", _dt.timedelta(days=3), service="full", phone="15551112222")
+    sms = [await mk("sms", "completed", _dt.timedelta(minutes=i + 1), phone=f"1555000{i:04d}") for i in range(14)]
+
+    def buttons(kb):
+        return [b for row in kb.inline_keyboard for b in row]
+
+    def ids(kb):
+        out = []
+        for b in buttons(kb):
+            if (b.callback_data or "").startswith("o:view:"):
+                out.append(int(b.callback_data.split(":")[2]))
+        return out
+
+    text, kb = await orders_screen(m, "en")
+    first = ids(kb)
+    check("in use, pinned first: the active proxy, the running rental, the recent eSIM",
+          set(first[:3]) == {proxy, rent, esim} and all(b.text.startswith("📌") for b in buttons(kb)[:3]), str(first[:4]))
+    check("…then the 10 newest of the rest", first[3:] == sms[:10], str(first[3:]))
+    pager = [b for b in buttons(kb) if (b.callback_data or "").startswith("opg:")]
+    check("…and a button to the older ones", len(pager) == 1 and OrdPage.unpack(pager[0].callback_data).page == 1
+          and "2/2" in pager[0].text, str([b.text for b in pager]))
+    text, kb2 = await orders_screen(m, "en", 1)
+    second = ids(kb2)
+    check("the older page: the rest, the finished proxy and the old eSIM, nothing pinned again",
+          set(second) == set(sms[10:]) | {old_proxy, old_esim} and not ({proxy, rent, esim} & set(second))
+          and not any(b.text.startswith("📌") for b in buttons(kb2)), str(second))
+    check("…with a way back", any((b.callback_data or "").startswith("opg:") and OrdPage.unpack(b.callback_data).page == 0
+                                   for b in buttons(kb2)))
+    text, kb3 = await orders_screen(m, "en", 99)
+    check("a page past the end shows the last page", ids(kb3) == second)
+    every = set(first) | set(second)
+    check("every order can be opened from My orders", every == {proxy, old_proxy, esim, old_esim, rent, *sms},
+          f"{len(every)} of {len(sms) + 5}")
+
+
 async def main():
     await init_db()
     test_prices()
@@ -6702,7 +6771,7 @@ async def main():
                test_back_to_the_purchase,
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
                test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
-               test_why_after_cancel, test_get_number_now):
+               test_why_after_cancel, test_get_number_now, test_orders_history):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001
