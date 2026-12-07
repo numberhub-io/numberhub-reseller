@@ -6,6 +6,11 @@ class Nav(CallbackData, prefix="n"):
     to: str                    # menu | buy | orders | balance | support | lang | again | admin
 
 
+class OrdPage(CallbackData, prefix="opg"):
+    """A page of "My orders" (0 = the newest)."""
+    page: int
+
+
 class SvcPage(CallbackData, prefix="sp"):
     page: int
 

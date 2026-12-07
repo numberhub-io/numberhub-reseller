@@ -20,8 +20,8 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app import currency, payments, repo, selling
 from app.bots import errors
-from app.bots.callbacks import (AZ, Adm, Buy, BuyOp, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, OrdNow, Pay, Px, Rn,
-                                Svc, SvcPage)
+from app.bots.callbacks import (AZ, Adm, Buy, BuyOp, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, OrdNow, OrdPage, Pay, Px,
+                                Rn, Svc, SvcPage)
 from app.catalog_ui import ANY_OTHER, LETTERS, POPULAR, by_letter, icon, letter_counts, more_popular, nice_name
 from app.i18n import LANGS, resolve, t
 from app.models import Member, Order, Reseller
@@ -112,7 +112,9 @@ class Context(BaseMiddleware):
         lang = member.language or "en"
         # A paused shop still lets customers open and cancel the orders they
         # already have (their order card buttons); everything else says paused.
-        own_order = isinstance(event, CallbackQuery) and (event.data or "").startswith("o:")
+        own_order = isinstance(event, CallbackQuery) and (
+            (event.data or "").startswith(("o:", "opg:")) or event.data == "n:orders")
+        own_order = own_order or (isinstance(event, Message) and (event.text or "").split()[:1] == ["/orders"])
         if reseller.status != Reseller.ACTIVE and not is_owner and not own_order:
             await _reply(event, t(lang, "bot_paused"))
             return None
@@ -633,32 +635,60 @@ async def carrier_screen(reseller: Reseller, member: Member, lang: str, code: st
     return text, kb.as_markup()
 
 
-async def orders_screen(member: Member, lang: str):
-    rows = await repo.member_orders(member.id, limit=10)
+def _order_label(o, lang: str) -> str:
+    from app.numberhub import flag
+    if getattr(o, "kind", "sms") == "esim":
+        label = f"{STATUS_ICON.get(o.status, '•')} 🌍 {o.service_name or o.service} · {money(o.member_price)}"
+    elif getattr(o, "kind", "sms") == "rent":
+        mark = "✅" if o.status in ("waiting", "received") else STATUS_ICON.get(o.status, "•")
+        label = (f"{mark} 📅 {rent_service_label(lang, o.service, o.service_name)} · {flag(o.country_iso)} "
+                 f"{o.phone and ('+' + o.phone.lstrip('+')) or ''} · {money(o.member_price)}")
+    elif getattr(o, "kind", "sms") == "proxy":
+        label = f"{STATUS_ICON.get(o.status, '•')} 🌐 {o.country} GB · {money(o.member_price)}"
+    elif getattr(o, "kind", "sms") == "email":
+        label = f"{STATUS_ICON.get(o.status, '•')} 📧 {o.service_name or o.service} · {money(o.member_price)}"
+    else:
+        label = (f"{STATUS_ICON.get(o.status, '•')} {o.service_name or o.service} · {flag(o.country_iso)} "
+                 f"{o.phone and ('+' + o.phone.lstrip('+')) or ''} · {money(o.member_price)}")
+    return label
+
+
+ORDERS_PER_PAGE = 10
+
+
+async def orders_screen(member: Member, lang: str, page: int = 0):
+    """My orders: what the customer is still using first (📌: an active proxy, a running
+    rental, a recent eSIM: its login, number or QR must never fall off the list), then
+    every other order, newest first, ORDERS_PER_PAGE a page with ◀ ▶."""
+    pinned = await repo.member_in_use(member.id)
+    skip = tuple(o.id for o in pinned)
+    total = await repo.member_order_count(member.id, exclude=skip)
+    pages = max(1, -(-total // ORDERS_PER_PAGE))
+    page = max(0, min(int(page), pages - 1))
+    rows = await repo.member_orders(member.id, limit=ORDERS_PER_PAGE, offset=page * ORDERS_PER_PAGE, exclude=skip)
     kb = InlineKeyboardBuilder()
-    if not rows:
+    if not rows and not pinned:
         kb.button(text=t(lang, "btn_buy"), callback_data=Nav(to="buy"))
         kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
         kb.adjust(1)
         return t(lang, "orders_empty"), kb.as_markup()
-    from app.numberhub import flag
+    sizes = []
+    for o in (pinned if page == 0 else []):
+        kb.button(text=("📌 " + _order_label(o, lang))[:60], callback_data=Ord(a="view", id=o.id))
+        sizes.append(1)
     for o in rows:
-        if getattr(o, "kind", "sms") == "esim":
-            label = f"{STATUS_ICON.get(o.status, '•')} 🌍 {o.service_name or o.service} · {money(o.member_price)}"
-        elif getattr(o, "kind", "sms") == "rent":
-            mark = "✅" if o.status in ("waiting", "received") else STATUS_ICON.get(o.status, "•")
-            label = (f"{mark} 📅 {rent_service_label(lang, o.service, o.service_name)} · {flag(o.country_iso)} "
-                     f"{o.phone and ('+' + o.phone.lstrip('+')) or ''} · {money(o.member_price)}")
-        elif getattr(o, "kind", "sms") == "proxy":
-            label = f"{STATUS_ICON.get(o.status, '•')} 🌐 {o.country} GB · {money(o.member_price)}"
-        elif getattr(o, "kind", "sms") == "email":
-            label = f"{STATUS_ICON.get(o.status, '•')} 📧 {o.service_name or o.service} · {money(o.member_price)}"
-        else:
-            label = (f"{STATUS_ICON.get(o.status, '•')} {o.service_name or o.service} · {flag(o.country_iso)} "
-                     f"{o.phone and ('+' + o.phone.lstrip('+')) or ''} · {money(o.member_price)}")
-        kb.button(text=label[:60], callback_data=Ord(a="view", id=o.id))
+        kb.button(text=_order_label(o, lang)[:60], callback_data=Ord(a="view", id=o.id))
+        sizes.append(1)
+    if pages > 1:
+        nav = 0
+        if page > 0:
+            kb.button(text=f"◀️ {page}/{pages}", callback_data=OrdPage(page=page - 1)); nav += 1
+        if page < pages - 1:
+            kb.button(text=f"{page + 2}/{pages} ▶️", callback_data=OrdPage(page=page + 1)); nav += 1
+        sizes.append(nav)
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
-    kb.adjust(1)
+    sizes.append(1)
+    kb.adjust(*sizes)
     return t(lang, "orders_title"), kb.as_markup()
 
 
@@ -1223,6 +1253,11 @@ def build_router(reseller_id: int) -> Router:
     @r.message(Command("orders"))
     async def cmd_orders(m: Message, member: Member, lang: str):
         await _show(m, *await orders_screen(member, lang))
+
+    @r.callback_query(OrdPage.filter())
+    async def orders_page(c: CallbackQuery, callback_data: OrdPage, member: Member, lang: str):
+        await _show(c, *await orders_screen(member, lang, callback_data.page))
+        await c.answer()
 
     @r.message(Command("balance"))
     async def cmd_balance(m: Message, reseller: Reseller, member: Member, lang: str):
