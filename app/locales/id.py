@@ -263,4 +263,12 @@ T = {
     "nc_try": "👇 Paling lancar untuk <b>{service}</b> saat ini:",
     "btn_nc_all": "🌍 Semua negara",
     "btn_why_no_code": "❓ Kenapa tidak ada kode?",
+    # a queued number: the price at which numbers are there now
+    "card_now_hint": '⚡ Belum ada nomor seharga {held} saat ini. Nomor tersedia seharga {price}: ketuk tombol untuk mendapatkannya sekarang. Anda hanya membayar jika kode masuk.',
+    "btn_get_now": '⚡ Dapatkan nomor sekarang · {price}',
+    "toast_now_found": '✅ Nomor ditemukan!',
+    "toast_now_waiting": 'Pesanan Anda kini menahan {price}. Masih mencari: Anda mendapat nomor pertama dengan harga itu.',
+    "toast_now_no_offer": 'Saat ini tidak ada harga lain yang punya nomor. Kami terus mencari di harga Anda.',
+    "toast_now_price_changed": 'Harganya berubah. Ini harga yang baru.',
+    "toast_now_funds": 'Saldo Anda tidak cukup untuk {price}. Isi saldo, lalu ketuk lagi.',
 }

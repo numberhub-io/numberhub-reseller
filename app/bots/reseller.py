@@ -20,8 +20,8 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app import currency, payments, repo, selling
 from app.bots import errors
-from app.bots.callbacks import (AZ, Adm, Buy, BuyOp, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, Pay, Px, Rn, Svc,
-                                SvcPage)
+from app.bots.callbacks import (AZ, Adm, Buy, BuyOp, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, OrdNow, Pay, Px, Rn,
+                                Svc, SvcPage)
 from app.catalog_ui import ANY_OTHER, LETTERS, POPULAR, by_letter, icon, letter_counts, more_popular, nice_name
 from app.i18n import LANGS, resolve, t
 from app.models import Member, Order, Reseller
@@ -1876,6 +1876,33 @@ def build_router(reseller_id: int) -> Router:
         await _show(c, text, kb)
         await repo.set_card(order.id, c.message.chat.id, c.message.message_id)
         await c.answer()
+
+    @r.callback_query(OrdNow.filter())
+    async def ord_now(c: CallbackQuery, callback_data: OrdNow, reseller: Reseller, member: Member, lang: str):
+        # "Get a number now" on a queued number, at the price on the button.
+        order = await repo.get_order(callback_data.id)
+        if order is None or order.member_id != member.id:
+            await c.answer(t(lang, "toast_closed"), show_alert=True)
+            return
+        shown = (Decimal(callback_data.p) / 100).quantize(Decimal("0.01"))
+        moved, why = await selling.get_number_now(reseller, member, order.id, shown)
+        order = await repo.get_order(order.id) or order
+        await _show(c, *order_card(member, order))
+        await repo.set_card(order.id, c.message.chat.id, c.message.message_id)
+        if why == "found":
+            await c.answer(t(lang, "toast_now_found"))
+        elif why == "waiting":
+            await c.answer(t(lang, "toast_now_waiting", price=money(order.member_price)), show_alert=True)
+        elif why == "no_offer":
+            await c.answer(t(lang, "toast_now_no_offer"), show_alert=True)
+        elif why == "price_changed":
+            await c.answer(t(lang, "toast_now_price_changed"), show_alert=True)
+        elif why == "funds":
+            await c.answer(t(lang, "toast_now_funds", price=money(shown)), show_alert=True)
+        elif why == "busy":
+            await c.answer(t(lang, "err_busy"), show_alert=True)
+        else:
+            await c.answer(t(lang, "toast_closed"), show_alert=True)
 
     # ── deposits: the customer asks for balance, the owner approves ──
     @r.message(StateFilter(DepositForm.amount), F.text, ~F.text.startswith("/"))

@@ -263,4 +263,12 @@ T = {
     "nc_try": "👇 Đang nhận mã <b>{service}</b> tốt nhất lúc này:",
     "btn_nc_all": "🌍 Tất cả quốc gia",
     "btn_why_no_code": "❓ Sao không có mã?",
+    # a queued number: the price at which numbers are there now
+    "card_now_hint": '⚡ Hiện chưa có số giá {held}. Có số giá {price}: chạm nút để lấy ngay. Bạn chỉ trả tiền khi mã đến.',
+    "btn_get_now": '⚡ Lấy số ngay · {price}',
+    "toast_now_found": '✅ Đã tìm thấy số!',
+    "toast_now_waiting": 'Đơn của bạn giờ giữ {price}. Vẫn đang tìm: bạn nhận số đầu tiên với giá đó.',
+    "toast_now_no_offer": 'Hiện không có mức giá nào khác còn số. Chúng tôi tiếp tục tìm ở giá của bạn.',
+    "toast_now_price_changed": 'Giá đã thay đổi. Đây là giá mới.',
+    "toast_now_funds": 'Số dư của bạn không đủ {price}. Nạp tiền rồi chạm lại.',
 }

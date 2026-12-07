@@ -52,6 +52,13 @@ class Ord(CallbackData, prefix="o"):
     id: int
 
 
+class OrdNow(CallbackData, prefix="on"):
+    """"Get a number now" on a queued number. `p` is the price on the button, in
+    cents: a different price today redraws the card instead of buying."""
+    id: int
+    p: int
+
+
 class Em(CallbackData, prefix="e"):
     """Email codes. A site and a mail domain are named by their place in the list this
     customer was just shown (kept in their session): the names do not fit in 64 bytes."""

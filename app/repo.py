@@ -364,7 +364,12 @@ async def apply_nh_state(order_id: int, nh: dict) -> tuple[bool, int]:
             vals.pop("messages", None)
             vals.pop("refund_until", None)
         new = vals["status"]
-        if cur.status in Order.TERMINAL or _rank(new) < _rank(cur.status):
+        if _rank(new) < _rank(cur.status):
+            # A copy read before a newer state was stored (a list fetched before
+            # "Get a number now" found the number, or before a cancel): its number,
+            # times and price are older too, and would blank the number just shown.
+            return False, had
+        if cur.status in Order.TERMINAL:
             vals["status"] = cur.status
         changed = vals["status"] != cur.status
         # Only over the state we read: a cancel that landed meanwhile wins.
@@ -409,6 +414,34 @@ async def fail_order(order_id: int, reason: str | None = None) -> bool:
         res = await s.execute(update(Member).where(Member.id == o.member_id, Member.held >= o.member_price)
                               .values(held=money2(Member.held - o.member_price)))
         if res.rowcount != 1:
+            await s.rollback()
+            return False
+        await s.commit()
+        return True
+
+
+async def raise_member_price(order_id: int, old_price: Decimal, new_price: Decimal) -> bool:
+    """"Get a number now" went through at NumberHub: the order's price becomes the one
+    on the customer's button and their hold rises by the difference, in ONE
+    transaction, only while the order is unsettled at the price that was read. False
+    = nothing changed (settled meanwhile, already raised, or the credit is no longer
+    there); the shop then pays the difference itself, the customer never more."""
+    diff = (Decimal(new_price) - Decimal(old_price)).quantize(Decimal("0.01"))
+    if not diff.is_finite() or diff <= 0:
+        return False
+    async with session_factory() as s:
+        o = await s.get(Order, order_id)
+        if o is None:
+            return False
+        res = await s.execute(update(Order).where(
+            Order.id == order_id, Order.settled == Order.UNSETTLED,
+            money2(Order.member_price) == float(Decimal(old_price).quantize(Decimal("0.01"))),
+        ).values(member_price=Decimal(new_price), updated_at=_now()))
+        if res.rowcount != 1:
+            await s.rollback()
+            return False
+        hold = await s.execute(_hold_stmt(o.member_id, diff))
+        if hold.rowcount != 1:
             await s.rollback()
             return False
         await s.commit()

@@ -263,4 +263,12 @@ T = {
     "nc_try": "👇 Şu anda <b>{service}</b> için en iyi çalışanlar:",
     "btn_nc_all": "🌍 Tüm ülkeler",
     "btn_why_no_code": "❓ Kod neden gelmedi?",
+    # a queued number: the price at which numbers are there now
+    "card_now_hint": '⚡ Şu anda {held} fiyatına numara yok. {price} fiyatına numara var: hemen almak için düğmeye dokunun. Yalnızca kod gelirse ödersiniz.',
+    "btn_get_now": '⚡ Hemen numara al · {price}',
+    "toast_now_found": '✅ Numara bulundu!',
+    "toast_now_waiting": 'Siparişiniz artık {price} ayırıyor. Aramaya devam: bu fiyattaki ilk numara sizin.',
+    "toast_now_no_offer": 'Şu anda başka hiçbir fiyatta numara yok. Sizin fiyatınızdan aramaya devam ediyoruz.',
+    "toast_now_price_changed": 'Fiyat değişti. Yeni fiyat bu.',
+    "toast_now_funds": 'Bakiyeniz {price} için yetmiyor. Bakiye yükleyip yeniden dokunun.',
 }

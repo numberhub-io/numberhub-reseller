@@ -263,4 +263,12 @@ T = {
     "nc_try": "👇 目前 <b>{service}</b> 收码最好的国家：",
     "btn_nc_all": "🌍 所有国家",
     "btn_why_no_code": "❓ 为什么没收到验证码？",
+    # a queued number: the price at which numbers are there now
+    "card_now_hint": '⚡ 目前没有 {held} 的号码。{price} 有号码：点按钮即可立即获取。仅在收到验证码时才收费。',
+    "btn_get_now": '⚡ 立即获取号码 · {price}',
+    "toast_now_found": '✅ 已找到号码！',
+    "toast_now_waiting": '您的订单现已预留 {price}。仍在寻找：该价格的第一个号码将归您。',
+    "toast_now_no_offer": '目前没有其他价格有号码。我们继续按您的价格寻找。',
+    "toast_now_price_changed": '价格已变动。这是新价格。',
+    "toast_now_funds": '您的余额不足 {price}。请充值后再点一次。',
 }

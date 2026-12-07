@@ -250,9 +250,10 @@ class NumberHub:
         return await self._purchase("/numbers", self.buy_body(service, country, max_price, operator),
                                     idempotency_key, "number")
 
-    async def _purchase(self, path: str, body: bytes, idempotency_key: str, field: str) -> dict:
+    async def _purchase(self, path: str, body: bytes, idempotency_key: str, field: str | None) -> dict:
         """One purchase, asked up to three times with the same key and the same bytes.
-        See buy() for what each kind of failure means."""
+        See buy() for what each kind of failure means. `field` None = the whole
+        answer, which must carry a "number"."""
         last: NumberHubError | None = None
         maybe_sent = False
         for attempt in range(3):
@@ -260,8 +261,13 @@ class NumberHub:
                 r = await self._send("POST", path, content=body,
                                      headers={"Idempotency-Key": idempotency_key})
                 try:
-                    return r.json()[field]
-                except (KeyError, TypeError, ValueError) as exc:
+                    data = r.json()
+                    if field is None:
+                        if not isinstance(data.get("number"), dict):
+                            raise KeyError("number")
+                        return data
+                    return data[field]
+                except (KeyError, TypeError, ValueError, AttributeError) as exc:
                     # Accepted, with no order in the answer: the purchase may have
                     # happened. Asked again with the same key, like a lost reply.
                     raise TransportError("bad_reply", r.status_code) from exc
@@ -284,6 +290,16 @@ class NumberHub:
 
     async def number(self, nh_id: int) -> dict:
         return (await self._req("GET", f"/numbers/{nh_id}"))["number"]
+
+    async def number_now(self, nh_id: int, max_price: Decimal, idempotency_key: str) -> dict:
+        """Move a queued number to the price at which numbers are there now (its
+        `price_now`), never above `max_price`, and ask for a number at once. Returns
+        {"result": "filled" | "waiting", "number": {...}}. Errors as for buy(): a
+        NumberHubError is NumberHub's own refusal (402 insufficient_funds, 409
+        price_changed / no_offer with the number, 409 not_pending), a TransportError
+        an outcome that is not known."""
+        body = json.dumps({"max_price": f"{max_price:.2f}"}, separators=(",", ":"), sort_keys=True).encode()
+        return await self._purchase(f"/numbers/{int(nh_id)}/now", body, idempotency_key, None)
 
     async def cancel(self, nh_id: int) -> dict:
         return await self._req("DELETE", f"/numbers/{nh_id}")

@@ -131,6 +131,11 @@ class FakeNumberHub:
         self.fail_next_topup: str | None = None      # an error code for the next POST /topups
         self.lose_topup_replies = 0                  # POST /topups that act, then "time out"
         self.has_methods_list = True                 # False = an API from before GET /topups/methods
+        # "Get a number now" (POST /numbers/{id}/now): nh_id -> the price at which numbers
+        # are there now, shown as `price_now` on a queued number
+        self.now_offers: dict[int, str] = {}
+        self.now_fills = True                        # the moved number gets a number at once
+        self.now_bodies: list[dict] = []
 
     def _scope(self, method: str, path: str) -> str:
         if path == "/balance":
@@ -228,6 +233,8 @@ class FakeNumberHub:
 
     def public(self, o: dict) -> dict:
         out = {k: v for k, v in o.items() if not k.startswith("_")}
+        if o.get("kind", "sms") == "sms" and o["status"] == "pending":
+            out["price_now"] = self.now_offers.get(o["id"])
         if o.get("kind") == "rent":
             # Every SMS, and from when until when a cancel is refunded (empty once it is not).
             refundable = (o["status"] in ("waiting", "received") and not o["_messages"]
@@ -392,6 +399,8 @@ class FakeNumberHub:
             rows = sorted(self.orders.values(), key=lambda o: -o["id"])
             limit = max(1, min(100, int(request.url.params.get("limit", 40))))   # the server clamps to 100
             return self._json(200, {"orders": [self.public(o) for o in rows[:limit]]})
+        if request.method == "POST" and path.startswith("/numbers/") and path.endswith("/now"):
+            return self._now(request, int(path.split("/")[2]))
         if path.startswith("/numbers/"):
             nh_id = int(path.split("/")[2])
             o = self.orders.get(nh_id)
@@ -413,6 +422,39 @@ class FakeNumberHub:
                     return self._json(200, {"ok": True, "number": self.public(o)})
                 return self._json(200, {"ok": False, "number": self.public(o)})
         return self._json(404, {"error": "route_not_found"})
+
+    def _now(self, request: httpx.Request, nh_id: int) -> httpx.Response:
+        """POST /numbers/{id}/now, as NumberHub answers it."""
+        key = request.headers.get("idempotency-key")
+        if not key:
+            return self._json(400, {"error": "idempotency_key_required"})
+        if key in self.idem:
+            _, prev = self.idem[key]
+            self._maybe_lose(request)
+            return httpx.Response(prev["status"], json=prev["body"], headers={"Idempotency-Replayed": "true"})
+        body = json.loads(request.content)
+        self.now_bodies.append(body)
+        o = self.orders.get(nh_id)
+        if o is None:
+            status, out = 404, {"error": "not_found"}
+        elif o["status"] != "pending":
+            status, out = 409, {"error": "not_pending"}
+        elif nh_id not in self.now_offers:
+            status, out = 409, {"error": "no_offer", "number": self.public(o)}
+        elif Decimal(body["max_price"]) < Decimal(self.now_offers[nh_id]):
+            status, out = 409, {"error": "price_changed", "number": self.public(o)}
+        elif self.wallet - self.held < Decimal(self.now_offers[nh_id]) - Decimal(o["price"]):
+            status, out = 402, {"error": "insufficient_funds"}
+        else:
+            new = Decimal(self.now_offers.pop(nh_id))
+            self.held += new - Decimal(o["price"])
+            o["price"] = f"{new:.2f}"
+            if self.now_fills:
+                o["status"], o["phone"] = "waiting", f"1555777{nh_id}"
+            status, out = 200, {"result": "filled" if self.now_fills else "waiting", "number": self.public(o)}
+        self.idem[key] = (hash(request.content), {"status": status, "body": out})
+        self._maybe_lose(request)
+        return self._json(status, out)
 
     def _buy(self, request: httpx.Request) -> httpx.Response:
         key = request.headers.get("idempotency-key")

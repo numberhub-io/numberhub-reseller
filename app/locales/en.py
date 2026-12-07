@@ -272,4 +272,12 @@ T = {
     "nc_try": "👇 Delivering best for <b>{service}</b> right now:",
     "btn_nc_all": "🌍 All countries",
     "btn_why_no_code": "❓ Why no code?",
+    # a queued number: the price at which numbers are there now
+    "card_now_hint": '⚡ No number at {held} right now. Numbers are available at {price}: tap the button to get one now. You pay only if the code arrives.',
+    "btn_get_now": '⚡ Get a number now · {price}',
+    "toast_now_found": '✅ Number found!',
+    "toast_now_waiting": 'Your order now holds {price}. Still looking: you get the first number at that price.',
+    "toast_now_no_offer": 'No other price has numbers right now. We keep looking at yours.',
+    "toast_now_price_changed": 'The price moved. Here is the new one.',
+    "toast_now_funds": 'Your balance does not cover {price}. Top up, then tap again.',
 }

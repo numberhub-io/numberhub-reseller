@@ -1756,6 +1756,118 @@ async def cancel(reseller: Reseller, member: Member, order_id: int) -> tuple[boo
     return bool(body.get("ok")), None if body.get("ok") else "closed", 0
 
 
+# ─── "Get a number now" on a queued number ───────────────────────────────────
+# A queued number waits for one at the price it was bought at. When numbers are
+# there at a higher price, NumberHub says so on the order (`price_now`) and moves it
+# there on request (POST /numbers/{id}/now). The customer sees that price, at the
+# shop's own markup, on a button; nothing moves without their tap, and their price
+# rises only once NumberHub has moved the number.
+_now_offers: dict[int, tuple[Decimal, Decimal]] = {}   # order id -> (NumberHub price, shop price)
+_now_busy: set[int] = set()
+
+
+def now_offer(order: Order) -> Decimal | None:
+    """The shop's price for "Get a number now" on this queued number, as last read
+    from NumberHub (the order sync and the tap keep it fresh); None = no offer."""
+    got = _now_offers.get(order.id)
+    return got[1] if got else None
+
+
+async def note_now_offer(reseller: Reseller, order: Order, nh: dict) -> None:
+    """Remember NumberHub's offer for a queued number, priced at the shop's markup
+    (never below what the customer already holds: a fixed price stays as it is)."""
+    nh_now = dec(nh.get("price_now")) if isinstance(nh, dict) else Decimal("0")
+    if (not isinstance(nh, dict) or getattr(order, "kind", "sms") != "sms"
+            or getattr(order, "status", "pending") != "pending"
+            or str(nh.get("status") or "") != "pending" or not nh_now.is_finite() or nh_now <= 0):
+        _now_offers.pop(order.id, None)
+        return
+    price = shop_price(reseller, await price_rules(reseller.id), order.service, str(order.country), nh_now)
+    _now_offers[order.id] = (nh_now, max(Decimal(order.member_price), price))
+
+
+async def get_number_now(reseller: Reseller, member: Member, order_id: int,
+                         shown: Decimal) -> tuple[bool, str]:
+    """The customer tapped "Get a number now" at `shown`. Returns (moved, why): why is
+    found | waiting when it moved, else closed | no_offer | price_changed | funds | busy.
+
+    NumberHub first, the customer's price after: a refusal or an unknown outcome
+    leaves their order and hold as they were (an unknown outcome that did move it is
+    paid by the shop, never by the customer)."""
+    cli = client_for(reseller.id)
+    order = await repo.get_order(order_id)
+    if order is not None and order.member_id == member.id and order.status in ("waiting", "received"):
+        return False, "found"
+    if (order is None or order.member_id != member.id or getattr(order, "kind", "sms") != "sms"
+            or order.status != "pending" or order.settled != Order.UNSETTLED or not order.nh_id):
+        return False, "closed"
+    if cli is None or order.id in _now_busy:
+        return False, "busy"
+    _now_busy.add(order.id)
+    try:
+        try:
+            nh = await cli.number(order.nh_id)
+        except NumberHubError as exc:
+            if exc.status == 401:
+                await key_rejected(reseller.id, cli)
+            return False, "busy"
+        await repo.apply_nh_state(order.id, nh)
+        await note_now_offer(reseller, order, nh)
+        status = str(nh.get("status") or "")
+        if status != "pending":
+            return False, "found" if status in ("waiting", "received") else "closed"
+        offer = _now_offers.get(order.id)
+        if offer is None:
+            return False, "no_offer"
+        nh_now, price = offer
+        if price != Decimal(shown):
+            return False, "price_changed"
+        diff = price - Decimal(order.member_price)
+        if diff > 0:
+            fresh = await repo.get_member(member.id)
+            if fresh is None or Decimal(fresh.balance) - Decimal(fresh.held) < diff:
+                return False, "funds"
+        import uuid
+        try:
+            resp = await cli.number_now(order.nh_id, nh_now, f"now-{order.nh_id}-{uuid.uuid4().hex[:20]}")
+        except TransportError as exc:
+            # The outcome is not known: the number itself says whether it moved.
+            try:
+                after = await cli.number(order.nh_id)
+            except NumberHubError:
+                after = None
+            if not isinstance(after, dict) or dec(after.get("price")) != nh_now:
+                log.warning("reseller %s order %s: get-a-number-now outcome unknown (%s); the customer's price stays",
+                            reseller.id, order.id, exc.code)
+                return False, "busy"
+            status = str(after.get("status") or "")
+            resp = {"result": "waiting" if status == "pending" else "filled", "number": after}
+        except NumberHubError as exc:
+            moved = exc.data.get("number") if isinstance(exc.data, dict) else None
+            if isinstance(moved, dict):
+                await repo.apply_nh_state(order.id, moved)
+                await note_now_offer(reseller, order, moved)
+            if exc.status == 401:
+                await key_rejected(reseller.id, cli)
+            elif exc.code == "insufficient_funds":
+                # The shop's own NumberHub balance: the owner is told, as for a purchase.
+                await warn_owner(reseller, "low_balance")
+            elif exc.code == "daily_spend_limit_exceeded":
+                await warn_owner(reseller, "daily_limit")
+            return False, {"price_changed": "price_changed", "no_offer": "no_offer",
+                           "not_pending": "closed"}.get(exc.code, "busy")
+        await repo.apply_nh_state(order.id, resp["number"])
+        _now_offers.pop(order.id, None)
+        if diff > 0 and not await repo.raise_member_price(order.id, order.member_price, price):
+            log.warning("reseller %s order %s: moved to %s at NumberHub, the customer's price stayed %s",
+                        reseller.id, order.id, nh_now, order.member_price)
+        log.info("reseller %s member %s order %s (nh %s): got a number now at %s (shop price %s), %s",
+                 reseller.id, member.id, order.id, order.nh_id, nh_now, price, resp.get("result"))
+        return True, "found" if resp.get("result") == "filled" else "waiting"
+    finally:
+        _now_busy.discard(order.id)
+
+
 # ─── order sync ──────────────────────────────────────────────────────────────
 def order_codes(order: Order) -> list[str]:
     try:
@@ -1994,6 +2106,11 @@ async def sync_reseller(reseller: Reseller) -> None:
             continue
         settled_now = await settle_order(fresh)
         fresh = await repo.get_order(order.id)
+        offer_moved = False
+        if fresh.kind == "sms":
+            had_offer = now_offer(fresh)
+            await note_now_offer(reseller, fresh, nh)     # the queued card's "Get a number now"
+            offer_moved = now_offer(fresh) != had_offer
         member = await repo.get_member(fresh.member_id)
         if bot is None or member is None:
             continue
@@ -2058,7 +2175,7 @@ async def sync_reseller(reseller: Reseller) -> None:
         due = time.monotonic() - _last_card_edit.get(fresh.id, 0) >= CARD_TICK_SEC
         if (fresh.kind == "rent" and fresh.settled != Order.UNSETTLED) or fresh.kind == "esim":
             due = False                 # nothing counts down on these: redrawn only when something changes
-        if changed or new_codes or due or settled_now:
+        if changed or new_codes or due or settled_now or offer_moved:
             await refresh_card(bot, member, fresh)
     _track(reseller.id, {o.id for o in live})
 
@@ -2073,6 +2190,7 @@ def _track(reseller_id: int, live_ids: set[int]) -> None:
         _last_card_edit.pop(oid, None)
         _offlist_polled.pop(oid, None)
         _rent_cancel_seen.pop(oid, None)
+        _now_offers.pop(oid, None)
     for oid in live_ids:
         _order_reseller[oid] = reseller_id
 

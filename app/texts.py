@@ -10,7 +10,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app import currency
-from app.bots.callbacks import Cty, Em, Nav, Ord, Svc
+from app.bots.callbacks import Cty, Em, Nav, Ord, OrdNow, Svc
 from app.i18n import t
 from app.models import Member, Order
 from app.numberhub import flag
@@ -71,7 +71,7 @@ _EMAIL_WORDING = {"st_waiting", "st_received", "st_expired", "st_buying", "st_fa
 
 
 def order_card(member: Member, order: Order) -> tuple[str, InlineKeyboardMarkup]:
-    from app.selling import order_codes
+    from app.selling import now_offer, order_codes
     if getattr(order, "kind", "sms") == "rent":
         return rental_card(member, order)
     if getattr(order, "kind", "sms") == "esim":
@@ -127,10 +127,17 @@ def order_card(member: Member, order: Order) -> tuple[str, InlineKeyboardMarkup]
         lines.append(t(lang, k("card_held"), price=money(order.member_price)))
     elif codes or st in ("received", "completed"):
         lines.append(t(lang, "card_paid", price=money(order.member_price)))
+    # Queued, and numbers are there at a higher price: say so, with its button below.
+    now = now_offer(order) if st == "pending" and not email else None
+    if now is not None and now > order.member_price:
+        lines += ["", t(lang, "card_now_hint", held=money(order.member_price), price=money(now))]
     if (order.phone or codes) and not email:
         lines += ["", t(lang, "card_tip")]
 
     kb = InlineKeyboardBuilder()
+    if now is not None:
+        kb.button(text=t(lang, "btn_get_now", price=money(now)),
+                  callback_data=OrdNow(id=order.id, p=int((Decimal(now) * 100).to_integral_value())))
     if st in ("pending", "waiting"):
         lock = seconds_until(order.cancel_available_at) if st == "waiting" else 0
         if lock > 0:
@@ -149,7 +156,10 @@ def order_card(member: Member, order: Order) -> tuple[str, InlineKeyboardMarkup]
     elif st in ("received", "completed"):
         kb.button(text=t(lang, "btn_new_number"), callback_data=Svc(code=order.service, page=0))
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
-    kb.adjust(2)
+    if now is not None:
+        kb.adjust(1, 2)            # the offer on a row of its own
+    else:
+        kb.adjust(2)
     return "\n".join(lines), kb.as_markup()
 
 
