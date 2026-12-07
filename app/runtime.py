@@ -30,6 +30,7 @@ COMMANDS = [
     BotCommand(command="buy", description="Buy a number"),
     BotCommand(command="orders", description="My orders"),
     BotCommand(command="balance", description="My balance and ID"),
+    BotCommand(command="terms", description="Terms of use"),
 ]
 
 
