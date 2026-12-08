@@ -3033,6 +3033,9 @@ async def test_review_sync():
     check("a message shows one order: the older one lets go of it",
           (await repo.get_order(o2.id)).message_id is None and (await repo.get_order(o3.id)).message_id == 71)
 
+    # The owner's "first purchase" note goes out in the background during the same pass and
+    # could take the one flood refusal meant for the code message (seen 2026-12-08).
+    await repo.update_reseller(r.id, sale_notes=0)
     session.fail_send = 1                                  # Telegram's flood limit on the code message
     api.set_status(o3.nh_id, "received", "556677")
     await selling.sync_reseller(r)
