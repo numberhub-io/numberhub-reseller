@@ -18,9 +18,23 @@ SYNC_PARALLEL = 8          # shops synced at the same time (each has its own API
 WARM_PARALLEL = 4
 
 
+_stopping = False          # set when the process begins to shut down
+
+
 def _cancelling() -> bool:
     task = asyncio.current_task()
     return bool(task and task.cancelling())
+
+
+def _failed(msg: str, *args) -> None:
+    """Log a loop's failure. While the process stops, the shops' clients are closed
+    under the loops still running, so a failure then is the shutdown, not a fault:
+    one line, no traceback (every restart logged "sync failed for reseller N" with
+    one, and the next process syncs that shop again anyway)."""
+    if _stopping:
+        log.info(msg + " while shutting down", *args)
+    else:
+        log.exception(msg, *args)
 
 
 async def _each_shop(fn, label: str, parallel: int) -> None:
@@ -39,7 +53,7 @@ async def _each_shop(fn, label: str, parallel: int) -> None:
             except Exception:  # noqa: BLE001 — one reseller's trouble never stops the rest
                 if _cancelling():
                     raise
-                log.exception("%s failed for reseller %s", label, rid)
+                _failed("%s failed for reseller %s", label, rid)
 
     await asyncio.gather(*(one(rid) for rid in runtime.known()))
 
@@ -61,7 +75,7 @@ async def sweep_loop() -> None:
         except Exception:  # noqa: BLE001
             if _cancelling():
                 raise
-            log.exception("sweep failed")
+            _failed("sweep failed")
         await asyncio.sleep(30)
 
 
@@ -77,7 +91,7 @@ async def payments_loop() -> None:
         except Exception:  # noqa: BLE001
             if _cancelling():
                 raise
-            log.exception("payments check failed")
+            _failed("payments check failed")
         await asyncio.sleep(20)
 
 
@@ -96,7 +110,7 @@ async def fx_loop() -> None:
         except Exception:  # noqa: BLE001
             if _cancelling():
                 raise
-            log.exception("reading the exchange rate failed")
+            _failed("reading the exchange rate failed")
         await asyncio.sleep(fx.REFRESH_SEC if fx.current() is not None and (fx.age_hours() or 0) < 6 else 600)
 
 
@@ -113,7 +127,7 @@ async def wallet_loop() -> None:
         except Exception:  # noqa: BLE001
             if _cancelling():
                 raise
-            log.exception("wallet watch failed")
+            _failed("wallet watch failed")
         await asyncio.sleep(1800)
 
 
@@ -129,7 +143,7 @@ async def reports_loop() -> None:
         except Exception:  # noqa: BLE001
             if _cancelling():
                 raise
-            log.exception("morning reports failed")
+            _failed("morning reports failed")
         await asyncio.sleep(600)
 
 
@@ -168,6 +182,7 @@ async def builder_loop(bot, dp: Dispatcher, stop: asyncio.Event) -> None:
 
 
 async def main() -> int:
+    global _stopping
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     if not settings.secret_key:
@@ -197,6 +212,7 @@ async def main() -> int:
     try:
         await stop.wait()
     finally:
+        _stopping = True
         log.info("shutting down: no new updates, waiting for purchases in flight")
         if provisioning is not None:
             await provisioning.cleanup()      # no new hosted shops while the others stop

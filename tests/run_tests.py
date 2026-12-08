@@ -3188,6 +3188,14 @@ async def test_review_runtime():
     finally:
         asyncio.sleep = real_sleep
     check("polling that fails once is retried, not left dead", len(attempts) == 2)
+    await asyncio.gather(*list(runtime._command_tasks))
+    lists = [x for x in session.requests if type(x).__name__ == "SetMyCommands"]
+    codes = {x.language_code for x in lists}
+    check("the command list is published in every shop language, English as the default",
+          None in codes and codes - {None} == set(LANGS) - {"en"}, str(sorted(c or "-" for c in codes)))
+    ru = next((x for x in lists if x.language_code == "ru"), None)
+    check("…in the menu buttons' own words", ru is not None and [c.description for c in ru.commands][-1] == "Условия",
+          str(ru and [c.description for c in ru.commands]))
     check("…and an old webhook is removed before polling",
           any(type(x).__name__ == "DeleteWebhook" for x in session.requests))
     check("orders of a shop are synced even when its bot isn't polling", r.id in runtime.known())
@@ -6787,10 +6795,51 @@ async def test_terms():
     check("tapping Terms shows them", "Terms of use" in session.last_text(), session.last_text()[:60])
     await dp.feed_update(bot, msg(ALICE + 888, "/terms"))
     check("/terms shows them too", "Terms of use" in session.last_text(), session.last_text()[:60])
-    from app.runtime import COMMANDS
+    from app.runtime import COMMANDS, commands_for
     check("/terms is in the bot's command list (Telegram's Menu button)", [c.command for c in COMMANDS][-1] == "terms",
           str([c.command for c in COMMANDS]))
+    for code in LANGS:
+        cmds = commands_for(code)
+        emoji = t(code, "btn_terms").split(" ", 1)[0]
+        check(f"{code}: the command list has every command, worded without emoji",
+              [c.command for c in cmds] == [c.command for c in COMMANDS]
+              and all(c.description and len(c.description) <= 256 and not c.description.startswith(emoji) for c in cmds)
+              and (code == "en" or cmds[-1].description == t(code, "btn_terms").split(" ", 1)[-1]),
+              str([c.description for c in cmds]))
     runtime._bots.pop(r.id, None)
+
+
+async def test_quiet_shutdown():
+    """A restart closes the shops' clients under a sync still running: that is the
+    shutdown, not a fault, and it was logged as an ERROR with a traceback."""
+    print("a restart logs no false error")
+    import logging
+    import main as entry
+    api = FakeNumberHub()
+    await make_reseller(api, bot_id=8305)
+    records = []
+
+    class Grab(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+    grab = Grab()
+    entry.log.addHandler(grab)
+
+    async def closed(reseller):
+        raise RuntimeError("Session is closed")
+    try:
+        await entry._each_shop(closed, "sync", 2)
+        check("a failure while running is an error, with its traceback",
+              records and all(x.levelno == logging.ERROR and x.exc_info for x in records))
+        records.clear()
+        entry._stopping = True
+        await entry._each_shop(closed, "sync", 2)
+        check("…while shutting down it is one quiet line per shop, no traceback",
+              records and all(x.levelno == logging.INFO and not x.exc_info and "shutting down" in x.getMessage()
+                              for x in records), str([(x.levelname, x.getMessage()) for x in records][:2]))
+    finally:
+        entry._stopping = False
+        entry.log.removeHandler(grab)
 
 
 async def main():
@@ -6807,7 +6856,7 @@ async def main():
                test_back_to_the_purchase,
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
                test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
-               test_why_after_cancel, test_get_number_now, test_orders_history, test_terms):
+               test_why_after_cancel, test_get_number_now, test_orders_history, test_terms, test_quiet_shutdown):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001
