@@ -6824,6 +6824,8 @@ async def test_quiet_shutdown():
             records.append(record)
     grab = Grab()
     entry.log.addHandler(grab)
+    level = entry.log.level
+    entry.log.setLevel(logging.INFO)          # as main() runs it (basicConfig INFO)
 
     async def closed(reseller):
         raise RuntimeError("Session is closed")
@@ -6840,6 +6842,7 @@ async def test_quiet_shutdown():
     finally:
         entry._stopping = False
         entry.log.removeHandler(grab)
+        entry.log.setLevel(level)
 
 
 async def main():
