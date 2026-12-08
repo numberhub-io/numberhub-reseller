@@ -17,6 +17,7 @@ from aiogram.methods import GetUpdates
 from aiogram.types import BotCommand
 
 from app import crypto, repo, selling
+from app.i18n import LANGS, t
 from app.models import Reseller
 from app.numberhub import NumberHub
 
@@ -32,6 +33,37 @@ COMMANDS = [
     BotCommand(command="balance", description="My balance and ID"),
     BotCommand(command="terms", description="Terms of use"),
 ]
+_command_tasks: set[asyncio.Task] = set()
+
+
+def commands_for(lang: str) -> list[BotCommand]:
+    """The command list in one shop language. Telegram shows the list made for the
+    customer's app language, else the default one (COMMANDS, English); until
+    2026-12-08 every shop showed English only. The words are the menu buttons' own,
+    without their emoji, so the list says what the buttons say."""
+    if lang == "en":
+        return COMMANDS
+
+    def word(key: str) -> str:
+        return t(lang, key).split(" ", 1)[-1]
+    return [BotCommand(command="start", description=word("btn_menu")),
+            BotCommand(command="buy", description=word("btn_buy")),
+            BotCommand(command="orders", description=word("btn_orders")),
+            BotCommand(command="balance", description=word("btn_balance")),
+            BotCommand(command="terms", description=word("btn_terms"))]
+
+
+async def _publish_commands(bot: Bot) -> None:
+    """The default list, then one per shop language. Cosmetic: a refusal leaves
+    Telegram's earlier lists, and it runs beside polling so a slow Telegram never
+    holds a shop's first answers back."""
+    try:
+        await bot.set_my_commands(COMMANDS)
+        for code in LANGS:
+            if code != "en":
+                await bot.set_my_commands(commands_for(code), language_code=code)
+    except Exception:  # noqa: BLE001 — cosmetic
+        pass
 
 
 def make_bot(token: str) -> Bot:
@@ -157,10 +189,9 @@ async def _run(reseller_id: int, bot: Bot, dp: Dispatcher) -> None:
     delay = 5
     while True:
         try:
-            try:
-                await bot.set_my_commands(COMMANDS)
-            except Exception:  # noqa: BLE001 — cosmetic
-                pass
+            task = asyncio.create_task(_publish_commands(bot), name=f"reseller-{reseller_id}-commands")
+            _command_tasks.add(task)
+            task.add_done_callback(_command_tasks.discard)
             # A bot that ran elsewhere may still have a webhook, and Telegram
             # refuses getUpdates while one is set: the shop would never answer.
             await bot.delete_webhook(drop_pending_updates=False)
