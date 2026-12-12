@@ -18,7 +18,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app import clock, currency, payments, repo, selling
+from app import clock, currency, payments, repo, selling, shoplink
 from app.bots import errors
 from app.bots.callbacks import (AZ, Adm, Buy, BuyOp, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, OrdNow, OrdPage, Pay, Px,
                                 Rn, Svc, SvcPage)
@@ -66,6 +66,7 @@ class AdminForm(StatesGroup):
     tz = State()               # the shop's time zone, typed as a UTC offset
     lookup = State()           # one customer's purchases: their ID or @username
     channel = State()          # the owner's channel: a post forwarded from it, or its @username
+    link = State()             # the owner's own link: a button text and an address
     pay_key = State()          # an OxaPay key / @CryptoBot token / KaseraPay key (provider in state data)
     kasera_rate = State()      # rupiah for one dollar in this shop
     kasera_extra = State()     # percent on top of today's rate
@@ -139,9 +140,11 @@ class Context(BaseMiddleware):
             await _note_steps(event, reseller.id, member.id)
         token = currency.set_for(reseller)          # prices in the shop's currency (app/currency.py)
         tick = clock.set_for(reseller)              # times in the shop's zone (app/clock.py)
+        link = shoplink.set_for(reseller)           # the owner's own link under the buying screens (app/shoplink.py)
         try:
             return await handler(event, data)
         finally:
+            shoplink.reset(link)
             clock.reset(tick)
             currency.reset(token)
             await _stamp_form(state)
@@ -403,7 +406,7 @@ async def menu_screen(reseller: Reseller, member: Member, lang: str, is_owner: b
         kb.button(text="⚙️ Admin panel", callback_data=Adm(a="home"))
         sizes.append(1)
     kb.adjust(*sizes)
-    return text, kb.as_markup()
+    return text, shoplink.under(kb.as_markup())
 
 
 def terms_screen(lang: str):
@@ -630,7 +633,7 @@ async def confirm_screen(reseller: Reseller, member: Member, lang: str, code: st
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     sizes.append(2)
     kb.adjust(*sizes)
-    return text, kb.as_markup()
+    return text, shoplink.under(kb.as_markup())
 
 
 async def carrier_screen(reseller: Reseller, member: Member, lang: str, code: str, cc: str):

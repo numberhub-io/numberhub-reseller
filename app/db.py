@@ -74,6 +74,8 @@ _ADDED_COLUMNS = (
     ("resellers", "channel_codes", "INTEGER"),
     ("resellers", "channel_deposits", "INTEGER"),
     ("resellers", "channel_err", "VARCHAR(64)"),
+    ("resellers", "link_label", "VARCHAR(64)"),
+    ("resellers", "link_url", "VARCHAR(255)"),
 )
 # Run once, right after its column is added: what each customer paid in and still
 # holds, as it was estimated until then (the smaller of the balance and everything

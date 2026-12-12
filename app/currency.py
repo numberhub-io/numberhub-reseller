@@ -57,13 +57,15 @@ def with_shop(fn):
     @functools.wraps(fn)
     async def wrapper(*args, **kwargs):
         from app.models import Reseller
-        from app import clock
+        from app import clock, shoplink
         shop = kwargs.get("reseller") or next((a for a in args if isinstance(a, Reseller)), None)
         token = _current.set(for_shop(shop))
         tick = clock.set_for(shop)              # and its times in the shop's zone (app/clock.py)
+        link = shoplink.set_for(shop)           # and the owner's own link on its cards (app/shoplink.py)
         try:
             return await fn(*args, **kwargs)
         finally:
+            shoplink.reset(link)
             clock.reset(tick)
             _current.reset(token)
     return wrapper

@@ -14,7 +14,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app import channel, clock, currency, payments, repo, selling
+from app import channel, clock, currency, payments, repo, selling, shoplink
 from app.bots.callbacks import Adm, Dep, Nav
 from app.config import settings
 from app.i18n import t
@@ -158,6 +158,7 @@ async def dashboard(reseller: Reseller):
     kb.button(text="🆘 Support contact", callback_data=Adm(a="support"))
     kb.button(text="🚫 Block / unblock", callback_data=Adm(a="block"))
     kb.button(text="🗂 Country list", callback_data=Adm(a="list"))
+    kb.button(text="🔗 My link", callback_data=Adm(a="link"))
     kb.button(text="🕒 Time zone", callback_data=Adm(a="tz"))
     kb.button(text="📢 Channel" + (" ⚠️" if getattr(reseller, "channel_err", None) else ""), callback_data=Adm(a="chan"))
     # Email codes: a mailbox for one verification mail, sold like a number.
@@ -178,7 +179,7 @@ async def dashboard(reseller: Reseller):
               callback_data=Adm(a="esim", arg="off" if esim_on else "on"))
     kb.button(text="🔄 Refresh", callback_data=Adm(a="home"))
     kb.button(text="🏠 Menu", callback_data=Nav(to="menu"))
-    kb.adjust(1, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2)
+    kb.adjust(1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2)
     return text, kb.as_markup()
 
 
@@ -869,13 +870,42 @@ async def customer_wallet_screen(reseller: Reseller, member: Member, page: int =
     return "\n".join(lines), kb.as_markup()
 
 
+def link_screen(reseller: Reseller, note: str = ""):
+    """Admin → 🔗 My link: one button of the owner's own under the menu, under the price
+    screen of a number and under every order card (app/shoplink.py)."""
+    link = shoplink.of(reseller)
+    lines = ["🔗 <b>My link</b>", ""]
+    if link:
+        lines += ["Your customers see this button under the menu, on the price screen and on every order:",
+                  f"<b>{esc(link[0])}</b> → {esc(link[1])}"]
+    else:
+        lines += ["Put one button of your own where your customers buy: under the menu, on the price screen of a "
+                  "number and on every order. For example your channel, your group or your rules.",
+                  "", "It stays there, so you don't have to send the link to everyone again and again."]
+    if note:
+        lines = [note, ""] + lines
+    kb = InlineKeyboardBuilder()
+    kb.button(text="✏️ Change the link" if link else "✏️ Set my link", callback_data=Adm(a="link_set"))
+    if link:
+        kb.button(text="🗑 Remove", callback_data=Adm(a="link_off"))
+    kb.button(text="⬅️ Admin panel", callback_data=Adm(a="home"))
+    kb.adjust(*([2] if link else [1]), 1)
+    return "\n".join(lines), kb.as_markup()
+
+
+LINK_PROMPT = ("🔗 Send the button text and the link on two lines.\n\nExample:\n"
+               "<code>📢 OTP &amp; deposit live\nhttps://t.me/yourchannel</code>\n\n"
+               f"The text can be up to {shoplink.MAX_LABEL} characters. The link must start with https:// "
+               "(a Telegram @username works too).")
+
+
 def channel_screen(reseller: Reseller, note: str = ""):
     """Admin → 📢 Channel: posts to the owner's own channel (app/channel.py)."""
     lines = ["📢 <b>Channel posts</b>", ""]
     kb = InlineKeyboardBuilder()
     if not channel.connected(reseller):
         lines += ["Show your channel that your shop is alive: I can post there each time a customer receives a code "
-                  "and each time a top-up is added.", "",
+                  "(one-time numbers, rented numbers and email) and each time a top-up is added.", "",
                   "A post never shows who the customer is. The number is masked "
                   f"(<code>{channel.mask_phone('6283176108113')}</code>) and a top-up shows a masked ID only.", "",
                   "<b>To connect</b>",
@@ -888,7 +918,7 @@ def channel_screen(reseller: Reseller, note: str = ""):
         lines += [f"Channel: <b>{esc(reseller.channel_title or str(reseller.channel_id))}</b>",
                   ("⚠️ I can't post there right now. Make me an administrator of the channel with the right to post "
                    "messages, then tap 🔁 Try again." if reseller.channel_err else "✅ Connected."), "",
-                  f"Codes received: <b>{'on' if codes else 'off'}</b>",
+                  f"Codes received (numbers, rentals, email): <b>{'on' if codes else 'off'}</b>",
                   f"Top-ups added: <b>{'on' if deps else 'off'}</b>", "",
                   "<i>Numbers and customer IDs are masked in every post.</i>"]
         kb.button(text="🔕 Codes: turn off" if codes else "🔔 Codes: turn on",
@@ -1048,6 +1078,16 @@ def register(r: Router) -> None:
                 await show(c, *await customer_orders_screen(reseller, member, int(page) if page.isdigit() else 0))
             else:
                 await show(c, *await customer_wallet_screen(reseller, member, int(page) if page.isdigit() else 0))
+        elif a == "link":
+            await show(c, *link_screen(reseller))
+        elif a == "link_set":
+            await state.set_state(AdminForm.link)
+            kb = InlineKeyboardBuilder()
+            kb.button(text="✖️ Cancel", callback_data=Adm(a="link"))
+            await show(c, LINK_PROMPT, kb.as_markup())
+        elif a == "link_off":
+            await repo.update_reseller(reseller.id, link_label=None, link_url=None)
+            await show(c, *link_screen(await repo.get_reseller(reseller.id), "🗑 Your link was removed."))
         elif a == "chan":
             await show(c, *channel_screen(reseller))
         elif a in ("chan_codes", "chan_deps") and callback_data.arg in ("on", "off"):
@@ -1245,6 +1285,21 @@ def register(r: Router) -> None:
         await repo.update_reseller(reseller.id, tz_min=minutes)
         fresh = await repo.get_reseller(reseller.id)
         await reply(m, tz_screen(fresh, f"✅ Time zone set to <b>{clock.utc_label(minutes)}</b>."))
+
+    @r.message(StateFilter(AdminForm.link), F.text)
+    @owner_only
+    async def f_link(m: Message, reseller: Reseller, state: FSMContext, is_owner: bool = False):
+        parsed = shoplink.parse(m.text)
+        if parsed is None:
+            kb = InlineKeyboardBuilder()
+            kb.button(text="✖️ Cancel", callback_data=Adm(a="link"))
+            await m.answer("❌ I need two lines: the button text, then a link that starts with https://.\n\n"
+                           + LINK_PROMPT, reply_markup=kb.as_markup(), disable_web_page_preview=True)
+            return
+        await state.clear()
+        await repo.update_reseller(reseller.id, link_label=parsed[0], link_url=parsed[1])
+        fresh = await repo.get_reseller(reseller.id)
+        await reply(m, link_screen(fresh, "✅ Saved. Your customers see the button from now on."))
 
     @r.message(StateFilter(AdminForm.lookup), F.text)
     @owner_only

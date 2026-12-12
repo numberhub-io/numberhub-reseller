@@ -7057,7 +7057,8 @@ async def test_order_dates_and_owner_tools():
           fresh.channel_id == chan_id and fresh.channel_title == "Shop news" and len(to_channel()) == 1
           and "Connected to <b>Shop news</b>" in session.last_text(), session.last_text()[:120])
     check("the screen now shows the channel and both switches on",
-          "Codes received: <b>on</b>" in session.last_text() and "Top-ups added: <b>on</b>" in session.last_text())
+          "Codes received (numbers, rentals, email): <b>on</b>" in session.last_text()
+          and "Top-ups added: <b>on</b>" in session.last_text())
     check("the phone mask keeps the start and the end only; the ID mask too",
           channel.mask_phone("6283176108113") == "+62831•••••113" and channel.mask_phone("+15551234567") == "+15551•••567"
           and channel.mask_id(6283176108) == "6283•••08" and "1234567" not in channel.mask_id(1234567), channel.mask_id(6283176108))
@@ -7156,6 +7157,139 @@ async def test_order_dates_and_owner_tools():
     runtime._bots.pop(r.id, None)
 
 
+async def test_shop_link_and_rental_posts():
+    """The same shop owner, the same evening: an SMS on a rented number was not posted to
+    the channel (only one-time numbers and mail were), and the owner kept broadcasting
+    the channel's link because nothing in the bot showed it where customers buy."""
+    print("the owner's own link under the buying screens; rental SMS in the channel")
+    from types import SimpleNamespace
+    from aiogram.methods import SendMessage
+    from app import channel, shoplink
+    from app.bots.reseller import build_router, confirm_screen
+    from app.texts import order_card
+    api = FakeNumberHub()
+    r = await make_reseller(api, bot_id=8414)
+    m = await member(r, ALICE + 414, "9")
+
+    check("a link: https only; @name and t.me/name are completed",
+          shoplink.url_of("@otplive") == "https://t.me/otplive" and shoplink.url_of("t.me/otp_live") == "https://t.me/otp_live"
+          and shoplink.url_of("https://example.com/rules?x=1") == "https://example.com/rules?x=1")
+    check("…and nothing else: another scheme, a login in it, a host with no dot, a space, something too long",
+          [shoplink.url_of(x) for x in ("http://example.com", "javascript:alert(1)", "tg://resolve?domain=x",
+                                        "https://user:pw@example.com", "https://localhost/x", "https://exa mple.com",
+                                        "https://example.com/" + "a" * 220, "", "otplive")] == [None] * 9)
+    check("what the owner sends: text and link on two lines, or 'text | link', in either order",
+          shoplink.parse("📢 OTP & deposit live\nhttps://t.me/otplive") == ("📢 OTP & deposit live", "https://t.me/otplive")
+          and shoplink.parse("https://t.me/otplive | Our channel") == ("Our channel", "https://t.me/otplive")
+          and shoplink.parse("Our channel|@otplive") == ("Our channel", "https://t.me/otplive"))
+    check("…refused: one line, two links, a text that is too long",
+          [shoplink.parse(x) for x in ("https://t.me/otplive", "@one\n@two", "x" * 41 + "\nhttps://t.me/otplive", "",
+                                       "a\nb\nhttps://t.me/x")] == [None] * 5)
+
+    session = FakeSession(bot_id=8414)
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+
+    def urls(markup):
+        return [(b.text, b.url) for row in (markup.inline_keyboard if markup else []) for b in row if b.url]
+
+    await dp.feed_update(bot, msg(ALICE + 414, "/start"))
+    _text, markup = session.last_to(ALICE + 414)
+    check("a shop with no link shows none", urls(markup) == [])
+    await dp.feed_update(bot, msg(OWNER, "/admin"))
+    await dp.feed_update(bot, tap(OWNER, button(session, "My link")))
+    check("My link explains where the button shows and that it stays", "under the menu" in session.last_text()
+          and "again and again" in session.last_text() and button(session, "Set my link") is not None)
+    await dp.feed_update(bot, tap(OWNER, button(session, "Set my link")))
+    await dp.feed_update(bot, msg(OWNER, "just some words"))
+    check("a message that is not a text and a link is refused, nothing is stored",
+          "two lines" in session.last_text() and (await repo.get_reseller(r.id)).link_url is None)
+    await dp.feed_update(bot, msg(OWNER, "📢 OTP & deposit live\nhttps://t.me/otplivefromshop"))
+    fresh = await repo.get_reseller(r.id)
+    check("text and link are stored, and the screen shows them",
+          (fresh.link_label, fresh.link_url) == ("📢 OTP & deposit live", "https://t.me/otplivefromshop")
+          and "OTP &amp; deposit live" in session.last_text() and button(session, "Remove") is not None,
+          session.last_text()[:160])
+    want = [("📢 OTP & deposit live", "https://t.me/otplivefromshop")]
+    await dp.feed_update(bot, msg(ALICE + 414, "/start"))
+    _text, markup = session.last_to(ALICE + 414)
+    check("the customer's menu now ends with the owner's button", urls(markup) == want
+          and markup.inline_keyboard[-1][0].url == want[0][1], str(urls(markup)))
+    link = shoplink.set_for(fresh)
+    try:
+        _text, kb = await confirm_screen(fresh, m, "en", "wa", "187")
+        check("…the price screen of a number too, under Buy and Back", urls(kb) == want and kb.inline_keyboard[-1][0].url)
+        o = await selling.buy(fresh, m, "wa", "187", D("0.39"))
+        _card, kb = order_card(m, await repo.get_order(o.id))
+        check("…and the order's card, under its own buttons", urls(kb) == want and len(kb.inline_keyboard) >= 2)
+    finally:
+        shoplink.reset(link)
+    _card, kb = order_card(m, await repo.get_order(o.id))
+    check("outside a shop with a link a card has no such row", urls(kb) == [])
+    await dp.feed_update(bot, tap(ALICE + 414, Adm(a="link_off").pack()))
+    check("a customer cannot remove or set the link", (await repo.get_reseller(r.id)).link_url == want[0][1])
+
+    # ── an SMS on a rented number goes to the channel as well
+    chan_id = -1005559876543
+    session.chats = {chan_id: SimpleNamespace(id=chan_id, type="channel", title="Shop news", username=None)}
+    session.chat_rights[chan_id] = SimpleNamespace(status="administrator", can_post_messages=True)
+    ok, _title = await channel.connect(bot, fresh, chan_id)
+    check("the channel is connected", ok and (await repo.get_reseller(r.id)).channel_id == chan_id)
+
+    def to_channel():
+        return [x for x in session.requests if isinstance(x, SendMessage) and x.chat_id == chan_id]
+
+    async def drained():
+        for _ in range(100):
+            waiting = [x for x in list(selling._background) if not x.done()]
+            if waiting:
+                await asyncio.gather(*waiting, return_exceptions=True)
+            await asyncio.sleep(0.01)
+            if (not channel._workers.get(r.id) and not channel._waiting.get(r.id)
+                    and not [x for x in selling._background if not x.done()]):
+                return
+
+    channel.GAP_SEC = 0.0
+    rented = await selling.buy_rental(await repo.get_reseller(r.id), m, 24, "187", "zz", D("1.04"))
+    await selling.sync_reseller(await repo.get_reseller(r.id))
+    await drained()
+    n = len(to_channel())
+    api.rental_sms(rented.nh_id, "Your Instagram code is 555010. Do not share it.", "Instagram", "555010")
+    await selling.sync_reseller(await repo.get_reseller(r.id))
+    await drained()
+    posts = to_channel()
+    digits = (await repo.get_order(rented.id)).phone.lstrip("+")
+    check("an SMS on a rented number is posted to the channel", len(posts) == n + 1 and "Code received" in posts[-1].text
+          and "📅" in posts[-1].text, posts[-1].text if posts else "")
+    check("…with the number masked, and neither the SMS nor its code",
+          channel.mask_phone(digits) in posts[-1].text and digits not in posts[-1].text
+          and "555010" not in posts[-1].text and "Do not share" not in posts[-1].text, posts[-1].text)
+    await selling.sync_reseller(await repo.get_reseller(r.id))
+    await drained()
+    check("the same SMS is not posted twice", len(to_channel()) == n + 1)
+    api.rental_sms(rented.nh_id, "Hello from a friend", "", None)
+    await selling.sync_reseller(await repo.get_reseller(r.id))
+    await drained()
+    check("each further SMS is one more post", len(to_channel()) == n + 2)
+    await repo.update_reseller(r.id, channel_codes=0)
+    api.rental_sms(rented.nh_id, "third", "", None)
+    await selling.sync_reseller(await repo.get_reseller(r.id))
+    await drained()
+    check("with codes switched off a rental's SMS is not posted either", len(to_channel()) == n + 2)
+    check("a one-time number is not posted as a rental",
+          not await channel.post_rental_sms(SimpleNamespace(kind="sms", reseller_id=r.id)))
+    await dp.feed_update(bot, msg(OWNER, "/admin"))
+    await dp.feed_update(bot, tap(OWNER, Adm(a="link_off").pack()))
+    await dp.feed_update(bot, msg(ALICE + 414, "/start"))
+    _text, markup = session.last_to(ALICE + 414)
+    check("Remove takes the button away again", (await repo.get_reseller(r.id)).link_url is None and urls(markup) == [])
+    await channel.disconnect(await repo.get_reseller(r.id))
+    channel.GAP_SEC = 3.0
+    runtime._bots.pop(r.id, None)
+
+
 async def main():
     await init_db()
     test_prices()
@@ -7171,7 +7305,7 @@ async def main():
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
                test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
                test_why_after_cancel, test_get_number_now, test_orders_history, test_terms, test_quiet_shutdown,
-               test_order_dates_and_owner_tools):
+               test_order_dates_and_owner_tools, test_shop_link_and_rental_posts):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001
