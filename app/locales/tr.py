@@ -44,7 +44,7 @@ T = {
     "st_received": "✅ <b>Kod geldi</b>",
     "st_completed": "✅ <b>Tamamlandı</b>",
     "st_canceled": "❌ İptal edildi — {price} bakiyenize iade edildi",
-    "st_expired": "⌛ Kod gelmedi — {price} bakiyenize iade edildi",
+    "st_expired": "❌ Kod gelmedi — {price} bakiyenize iade edildi",
     "st_failed": "❌ Numara alınamadı — {price} bakiyenize iade edildi",
     "card_code": "🔑 Kod: <code>{code}</code>",
     "code_flash": "📞 Kod bu numaradan gelen bir aramayla geldi: son rakamlarını girin, <code>{last6}</code> (uygulama 4 hane isterse <code>{last4}</code>).",
@@ -64,7 +64,7 @@ T = {
     "toast_stale": "Bu düğme eski bir mesajdan — işte menü.",
     "msg_code": "🔑 <b>Kod: <code>{code}</code></b>\n{service} · <code>{phone}</code>",
     "msg_ready": "📱 Numaranız hazır: <code>{phone}</code>\n{service} · SMS bekleniyor…",
-    "msg_refunded": "⌛ {service} için kod gelmedi. {price} bakiyenize geri döndü.\nBaşka bir ülke deneyin — yalnızca işe yararsa ödersiniz.",
+    "msg_refunded": "❌ {service} için kod gelmedi. {price} bakiyenize geri döndü.\nBaşka bir ülke deneyin — yalnızca işe yararsa ödersiniz.",
     "msg_credited": "💰 <b>Bakiyenize {amount} eklendi.</b>\nBakiye: <b>{balance}</b>",
     "msg_debited": "💰 Bakiyenizden {amount} düşüldü. Bakiye: <b>{balance}</b>",
     'err_no_credit': "💰 Bakiye yetersiz: fiyat <b>{price}</b>, bakiyeniz <b>{available}</b>.\n\nBakiye eklemek için ID'nizi <code>{id}</code> {support} adresine gönderin.",
@@ -173,9 +173,9 @@ T = {
     'btn_email_again': '📧 Başka bir posta kutusu',
     'email_st_waiting': '⏳ E-posta bekleniyor — <b>{left}</b> kaldı',
     'email_st_received': '✅ <b>E-posta geldi</b>',
-    'email_st_expired': '⌛ E-posta gelmedi — {price} bakiyenize iade edildi',
+    'email_st_expired': '❌ E-posta gelmedi — {price} bakiyenize iade edildi',
     'email_card_held': '💵 {price} ayrıldı — yalnızca e-posta gelirse düşülür',
-    'email_msg_refunded': '⌛ {site} için e-posta gelmedi. {price} bakiyenize geri döndü.\nBaşka bir posta kutusu türü deneyin — yalnızca işe yararsa ödersiniz.',
+    'email_msg_refunded': '❌ {site} için e-posta gelmedi. {price} bakiyenize geri döndü.\nBaşka bir posta kutusu türü deneyin — yalnızca işe yararsa ödersiniz.',
     'email_st_buying': '⏳ Posta kutunuz hazırlanıyor…',
     'email_st_failed': '❌ Posta kutusu alınamadı — {price} bakiyenize iade edildi',
     'email_card_title': '📧 <b>{site}</b>',
@@ -274,4 +274,10 @@ T = {
     # the terms of use (menu button and /terms); {orders} = the My orders button's label
     "btn_terms": '📜 Koşullar',
     "terms_text": '📜 <b>Kullanım koşulları</b>\n\n<b>1. Doğrulama kodları için numaralar</b>\n• Doğrulama kodu almak için geçici bir sanal numara alırsınız. Bu bir hesap değildir ve size ait bir numara değildir.\n• Uygulamanın numarayı kabul edip etmeyeceğine ve hesabı sonradan kısıtlayıp kısıtlamayacağına o uygulama karar verir. Kaydın başarılı olacağı garanti edilemez.\n\n<b>2. Yalnızca kod geldiğinde ödersiniz</b>\n• Fiyat sipariş verdiğinizde ayrılır ve yalnızca kod geldiğinde tahsil edilir. Kod yoksa ücret yok.\n• Kod geldiğinde sipariş teslim edilmiş olur. Uygulamanın reddettiği bir kod veya sonradan kısıtladığı bir hesap için iade yapılmaz.\n• Sipariş süresince aynı numaraya gelen ek kodlar ücretsizdir.\n\n<b>3. İptal</b>\n• Hâlâ numara arayan bir sipariş her an iptal edilebilir.\n• Numara verildikten yaklaşık 2 dakika sonra iptal açılır ve kod gelene kadar açık kalır.\n• Kod gelmeyen sipariş kendiliğinden biter (genellikle 20 dakika sonra) ve ücret alınmaz.\n\n<b>4. Kiralık numaralar</b>\n• Kiralarken ödenir. Hiç SMS gelmediyse, kiraladıktan 2 ila 20 dakika sonra tam iadeyle geri verebilirsiniz. Sonrasında kiralama süresinin sonuna kadar devam eder ve iade edilmez.\n\n<b>5. E-posta kodları</b>\n• Bir posta kutusu, seçtiğiniz siteden bir e-posta alır. Ücret o e-posta geldiğinde alınır.\n\n<b>6. eSIM ve proxy</b>\n• eSIM yalnızca mobil veri sağlar: telefon numarası, arama veya SMS yoktur. Satın alırken ödenir ve teslim edilen eSIM iade edilmez.\n• Proxy paketi satın alırken ödenir ve 30 gün geçerlidir; kullanılmayan veri paketle birlikte sona erer. Kullanıcı adı ve şifresi siparişte, {orders} içinde kalır.\n\n<b>7. Bakiye ve ödemeler</b>\n• Bakiyeniz yalnızca buradaki alışverişlerde kullanılabilir. Yasanın gerektirdiği durumlar dışında çekilemez veya iade edilmez.\n• Kripto ödemelerde, ödeme bağlantısının süresi dolmadan tam tutarı gösterilen ağ üzerinden gönderin. Başka bir ağdan veya geç gönderilen para kaybolabilir.\n\n<b>8. Teslimat ve fiyatlar</b>\n• Her numaraya kod gelmez: buna uygulama karar verir. IP adresiniz, cihazınız ve tekrarlanan denemeler etkili olabilir. Kod gelmezse biraz bekleyin veya başka bir ülke deneyin.\n• Fiyatlar ve stok sürekli değişir. Fiyatı her zaman satın almadan önce görürsünüz.\n\n<b>9. Adil kullanım</b>\n• Kötüye kullanım, dolandırıcılık ve otomatik toplu istekler yasaktır. Kötüye kullanımı durdurmak için bir hesap veya hizmet için alışverişler duraklatılabilir.\n• Hizmeti yasalara uygun kullanın ve kaydolduğunuz uygulamaların kurallarına uyun. Bir uygulamanın askıya aldığı veya engellediği hesaplardan sorumlu değiliz.\n\n<b>10. Destek</b>\n• Desteğe siparişinizi ve sorunun kısa bir açıklamasını yazın. Şifrelerinizi asla kimseyle paylaşmayın.',
+    # order dates and the result marks (the legend under My orders; {zone} = the shop's time zone)
+    "orders_legend": "✅ kod geldi · ❌ kod gelmedi, ücret alınmadı\n🕒 Saat: {zone}",
+    "card_bought": "🕒 Sipariş: {when}",
+    # posts to the shop owner's channel (app/channel.py)
+    "ch_deposit": "💰 <b>Bakiye yüklendi</b>",
+    "ch_button": "🛒 Botta sipariş ver",
 }

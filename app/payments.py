@@ -1095,6 +1095,8 @@ async def _announce_paid(bot, reseller: Reseller, p: Payment) -> None:
     finally:
         currency.reset(token)
     await send(bot, member.telegram_id, note, after_credit_kb(member))
+    from app import channel
+    await channel.post_deposit(reseller.id, member.id, p.credited)      # the owner's channel, when connected
     who = f"<code>{member.telegram_id}</code>" + (f" @{esc(member.username)}" if member.username else "")
     if p.provider == NUMBERHUB:
         coin = esc(details(p).get("pay_currency") or "crypto")

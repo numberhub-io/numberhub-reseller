@@ -18,7 +18,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app import currency, payments, repo, selling
+from app import clock, currency, payments, repo, selling
 from app.bots import errors
 from app.bots.callbacks import (AZ, Adm, Buy, BuyOp, Car, Cty, Em, Es, Lang, Nav, Noop, Ord, OrdNow, OrdPage, Pay, Px,
                                 Rn, Svc, SvcPage)
@@ -33,8 +33,18 @@ log = logging.getLogger(__name__)
 AZ_PAGE = 30
 POPULAR_CODES = {code for code, _icon, _name in POPULAR}
 CTY_PAGE = 15
-STATUS_ICON = {"buying": "⏳", "pending": "🔎", "waiting": "⏳", "received": "✅", "completed": "✅",
-               "canceled": "❌", "expired": "⌛", "failed": "❌"}
+# What a row of "My orders" starts with: the result, and only once there is one.
+# ✅ = delivered and charged, ❌ = it ended with nothing delivered and nothing charged.
+# An order still running carries no mark at all. The hourglass an expired order used
+# to carry read, on a row from days ago, as "still waiting, my money is still held"
+# (a shop owner's report, 2026-12-12).
+STATUS_ICON = {"received": "✅", "completed": "✅", "canceled": "❌", "expired": "❌", "failed": "❌"}
+
+
+def order_mark(o) -> str:
+    if getattr(o, "settled", None) == Order.CHARGED:
+        return "✅"
+    return STATUS_ICON.get(o.status, "")
 
 
 class AdminForm(StatesGroup):
@@ -53,6 +63,9 @@ class AdminForm(StatesGroup):
     dep_min = State()
     pay_note = State()         # the owner's own text on the automatic top-up screen
     dep_amount = State()       # approve a deposit with another amount (deposit id in state data)
+    tz = State()               # the shop's time zone, typed as a UTC offset
+    lookup = State()           # one customer's purchases: their ID or @username
+    channel = State()          # the owner's channel: a post forwarded from it, or its @username
     pay_key = State()          # an OxaPay key / @CryptoBot token / KaseraPay key (provider in state data)
     kasera_rate = State()      # rupiah for one dollar in this shop
     kasera_extra = State()     # percent on top of today's rate
@@ -125,9 +138,11 @@ class Context(BaseMiddleware):
         if not is_owner:
             await _note_steps(event, reseller.id, member.id)
         token = currency.set_for(reseller)          # prices in the shop's currency (app/currency.py)
+        tick = clock.set_for(reseller)              # times in the shop's zone (app/clock.py)
         try:
             return await handler(event, data)
         finally:
+            clock.reset(tick)
             currency.reset(token)
             await _stamp_form(state)
 
@@ -647,21 +662,28 @@ async def carrier_screen(reseller: Reseller, member: Member, lang: str, code: st
 
 
 def _order_label(o, lang: str) -> str:
+    """One row of an order list: its result (when it has one), when it was ordered in
+    the shop's time, what it is and its price. The price is last: a narrow screen cuts
+    the end of a button, and the time and the number are what tell two rows apart."""
     from app.numberhub import flag
-    if getattr(o, "kind", "sms") == "esim":
-        label = f"{STATUS_ICON.get(o.status, '•')} 🌍 {o.service_name or o.service} · {money(o.member_price)}"
-    elif getattr(o, "kind", "sms") == "rent":
-        mark = "✅" if o.status in ("waiting", "received") else STATUS_ICON.get(o.status, "•")
-        label = (f"{mark} 📅 {rent_service_label(lang, o.service, o.service_name)} · {flag(o.country_iso)} "
-                 f"{o.phone and ('+' + o.phone.lstrip('+')) or ''} · {money(o.member_price)}")
-    elif getattr(o, "kind", "sms") == "proxy":
-        label = f"{STATUS_ICON.get(o.status, '•')} 🌐 {o.country} GB · {money(o.member_price)}"
-    elif getattr(o, "kind", "sms") == "email":
-        label = f"{STATUS_ICON.get(o.status, '•')} 📧 {o.service_name or o.service} · {money(o.member_price)}"
+    kind = getattr(o, "kind", "sms")
+    price = money(o.member_price)
+    number = o.phone and ("+" + o.phone.lstrip("+")) or ""
+    mark = order_mark(o)
+    if kind == "esim":
+        body = f"🌍 {o.service_name or o.service} · {price}"
+    elif kind == "rent":
+        if o.status in ("waiting", "received"):
+            mark = "✅"                    # a rental that is running
+        body = f"📅 {rent_service_label(lang, o.service, o.service_name)} · {flag(o.country_iso)} {number} · {price}"
+    elif kind == "proxy":
+        body = f"🌐 {o.country} GB · {price}"
+    elif kind == "email":
+        body = f"📧 {o.service_name or o.service} · {price}"
     else:
-        label = (f"{STATUS_ICON.get(o.status, '•')} {o.service_name or o.service} · {flag(o.country_iso)} "
-                 f"{o.phone and ('+' + o.phone.lstrip('+')) or ''} · {money(o.member_price)}")
-    return label
+        body = f"{o.service_name or o.service} · {flag(o.country_iso)} {number} · {price}"
+    when = clock.short(getattr(o, "created_at", None))
+    return " ".join(x for x in (mark, when, "·" if when else "", body) if x)
 
 
 ORDERS_PER_PAGE = 10
@@ -685,10 +707,10 @@ async def orders_screen(member: Member, lang: str, page: int = 0):
         return t(lang, "orders_empty"), kb.as_markup()
     sizes = []
     for o in (pinned if page == 0 else []):
-        kb.button(text=("📌 " + _order_label(o, lang))[:60], callback_data=Ord(a="view", id=o.id))
+        kb.button(text=("📌 " + _order_label(o, lang))[:64], callback_data=Ord(a="view", id=o.id))
         sizes.append(1)
     for o in rows:
-        kb.button(text=_order_label(o, lang)[:60], callback_data=Ord(a="view", id=o.id))
+        kb.button(text=_order_label(o, lang)[:64], callback_data=Ord(a="view", id=o.id))
         sizes.append(1)
     if pages > 1:
         nav = 0
@@ -700,7 +722,7 @@ async def orders_screen(member: Member, lang: str, page: int = 0):
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     sizes.append(1)
     kb.adjust(*sizes)
-    return t(lang, "orders_title"), kb.as_markup()
+    return t(lang, "orders_title") + "\n" + t(lang, "orders_legend", zone=clock.label()), kb.as_markup()
 
 
 def balance_screen(reseller: Reseller, member: Member, lang: str):

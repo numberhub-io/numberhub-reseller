@@ -9,8 +9,8 @@ from decimal import Decimal
 import httpx
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
-from aiogram.methods import (AnswerCallbackQuery, DeleteMessage, EditMessageText, GetMe, SendMessage, SendPhoto,
-                             SetMyCommands)
+from aiogram.methods import (AnswerCallbackQuery, DeleteMessage, EditMessageText, GetChat, GetChatMember, GetMe,
+                             SendMessage, SendPhoto, SetMyCommands)
 from aiogram.types import Message, User
 
 UTC = dt.timezone.utc
@@ -755,6 +755,9 @@ class FakeSession(BaseSession):
         self.fail_send = 0            # next N sendMessage calls hit a flood limit
         self.late_answers = 0         # next N answers to a tap come too late for Telegram
         self.bad_sends = 0            # next N sendMessage calls are refused outright
+        self.chats: dict = {}         # getChat: chat id or @username -> an object with id, type, title
+        self.chat_rights: dict = {}   # getChatMember: chat id -> an object with status, can_post_messages
+        self.closed_chats: set = set()   # sendMessage to these chats is refused (the bot lost its right to post)
 
     async def close(self) -> None:
         pass
@@ -781,6 +784,18 @@ class FakeSession(BaseSession):
             self.bad_sends -= 1
             from aiogram.exceptions import TelegramBadRequest
             raise TelegramBadRequest(method=method, message="Bad Request: chat not found")
+        if isinstance(method, GetChat):
+            chat = self.chats.get(method.chat_id)
+            if chat is None:
+                from aiogram.exceptions import TelegramBadRequest
+                raise TelegramBadRequest(method=method, message="Bad Request: chat not found")
+            return chat
+        if isinstance(method, GetChatMember):
+            from types import SimpleNamespace
+            return self.chat_rights.get(method.chat_id) or SimpleNamespace(status="left")
+        if isinstance(method, SendMessage) and method.chat_id in self.closed_chats:
+            from aiogram.exceptions import TelegramForbiddenError
+            raise TelegramForbiddenError(method=method, message="Forbidden: bot is not a member of the channel chat")
         if isinstance(method, GetMe):
             return User(id=self.bot_id, is_bot=True, first_name="My Shop", username=self.username)
         if isinstance(method, (SendMessage, EditMessageText)):

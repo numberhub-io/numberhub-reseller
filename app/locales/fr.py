@@ -44,7 +44,7 @@ T = {
     "st_received": "✅ <b>Code reçu</b>",
     "st_completed": "✅ <b>Terminé</b>",
     "st_canceled": "❌ Annulé — {price} rendu sur votre solde",
-    "st_expired": "⌛ Aucun code reçu — {price} rendu sur votre solde",
+    "st_expired": "❌ Aucun code reçu — {price} rendu sur votre solde",
     "st_failed": "❌ Impossible d'obtenir un numéro — {price} rendu sur votre solde",
     "card_code": "🔑 Code : <code>{code}</code>",
     "code_flash": "📞 Le code est arrivé par un appel de ce numéro : saisissez ses derniers chiffres, <code>{last6}</code> (ou <code>{last4}</code> si l'appli en demande 4).",
@@ -64,7 +64,7 @@ T = {
     "toast_stale": "Ce bouton vient d'un ancien message — voici le menu.",
     "msg_code": "🔑 <b>Code : <code>{code}</code></b>\n{service} · <code>{phone}</code>",
     "msg_ready": "📱 Votre numéro est prêt : <code>{phone}</code>\n{service} · en attente du SMS…",
-    "msg_refunded": "⌛ Aucun code n'est arrivé pour {service}. {price} est revenu sur votre solde.\nEssayez un autre pays — vous ne payez que si ça marche.",
+    "msg_refunded": "❌ Aucun code n'est arrivé pour {service}. {price} est revenu sur votre solde.\nEssayez un autre pays — vous ne payez que si ça marche.",
     "msg_credited": "💰 <b>{amount} ajouté à votre solde.</b>\nSolde : <b>{balance}</b>",
     "msg_debited": "💰 {amount} a été retiré de votre solde. Solde : <b>{balance}</b>",
     'err_no_credit': '💰 Solde insuffisant : le prix est de <b>{price}</b>, vous avez <b>{available}</b>.\n\nPour ajouter du solde, envoyez votre ID <code>{id}</code> à {support}.',
@@ -173,9 +173,9 @@ T = {
     'btn_email_again': '📧 Une autre boîte mail',
     'email_st_waiting': "⏳ En attente de l'e-mail — <b>{left}</b> restantes",
     'email_st_received': '✅ <b>E-mail reçu</b>',
-    'email_st_expired': "⌛ Aucun e-mail n'est arrivé — {price} rendu à votre solde",
+    'email_st_expired': "❌ Aucun e-mail n'est arrivé — {price} rendu à votre solde",
     'email_card_held': '💵 {price} réservé — débité seulement si un e-mail arrive',
-    'email_msg_refunded': "⌛ Aucun e-mail de {site} n'est arrivé. {price} est revenu sur votre solde.\nEssayez un autre type de boîte mail — vous ne payez que si ça marche.",
+    'email_msg_refunded': "❌ Aucun e-mail de {site} n'est arrivé. {price} est revenu sur votre solde.\nEssayez un autre type de boîte mail — vous ne payez que si ça marche.",
     'email_st_buying': '⏳ Préparation de votre boîte mail…',
     'email_st_failed': "❌ Impossible d'obtenir une boîte mail — {price} rendu à votre solde",
     'email_card_title': '📧 <b>{site}</b>',
@@ -274,4 +274,10 @@ T = {
     # the terms of use (menu button and /terms); {orders} = the My orders button's label
     "btn_terms": '📜 Conditions',
     "terms_text": "📜 <b>Conditions d'utilisation</b>\n\n<b>1. Numéros pour codes de vérification</b>\n• Vous recevez un numéro virtuel temporaire pour recevoir un code de vérification. Ce n'est ni un compte ni un numéro qui vous appartient.\n• C'est l'application qui décide si elle accepte le numéro, et si elle restreint ou bannit le compte ensuite. Une inscription ne peut pas être garantie.\n\n<b>2. Vous ne payez que si le code arrive</b>\n• Le prix est réservé à la commande et débité seulement quand un code arrive. Pas de code, pas de frais.\n• Dès qu'un code est arrivé, la commande est livrée. Un code refusé par l'application, ou un compte restreint plus tard, n'est pas remboursé.\n• Les codes supplémentaires sur le même numéro pendant la commande ne coûtent rien de plus.\n\n<b>3. Annulation</b>\n• Une commande qui cherche encore un numéro peut être annulée à tout moment.\n• Une fois le numéro attribué, Annuler s'ouvre environ 2 minutes plus tard et reste disponible jusqu'à l'arrivée d'un code.\n• Une commande sans code se termine d'elle-même (en général après 20 minutes) et n'est pas débitée.\n\n<b>4. Numéros en location</b>\n• Payés à la location. Vous pouvez rendre une location contre un remboursement complet entre 2 et 20 minutes après l'avoir louée, si aucun SMS n'est arrivé. Ensuite, elle court jusqu'à son terme et n'est pas remboursée.\n\n<b>5. Codes par e-mail</b>\n• Une boîte mail reçoit un e-mail du site que vous avez choisi. Elle est débitée quand cet e-mail arrive.\n\n<b>6. eSIM et proxys</b>\n• Une eSIM fournit uniquement des données mobiles : pas de numéro de téléphone, ni appels ni SMS. Elle est payée à l'achat, et une eSIM livrée n'est pas remboursée.\n• Un forfait proxy est payé à l'achat et valable 30 jours ; les données non utilisées expirent avec lui. Son identifiant et son mot de passe restent sur la commande, dans {orders}.\n\n<b>7. Solde et paiements</b>\n• Votre solde ne peut servir qu'à des achats ici. Il n'est ni versé ni remboursé, sauf si la loi l'exige.\n• Pour un paiement en crypto, envoyez le montant exact sur le réseau indiqué, avant l'expiration du lien de paiement. Un envoi sur un autre réseau ou trop tard peut être perdu.\n\n<b>8. Réception et prix</b>\n• Tous les numéros ne reçoivent pas de code : c'est l'application qui décide. Votre adresse IP, votre appareil et les tentatives répétées peuvent jouer. Si aucun code n'arrive, patientez un peu ou essayez un autre pays.\n• Les prix et le stock changent en permanence. Vous voyez toujours le prix avant d'acheter.\n\n<b>9. Usage loyal</b>\n• Les abus, la fraude et les demandes automatisées en masse sont interdits. Les achats peuvent être suspendus pour un compte ou un service afin de stopper un abus.\n• Utilisez le service légalement et respectez les règles des applications où vous vous inscrivez. Nous ne sommes pas responsables des comptes qu'une application suspend ou bannit.\n\n<b>10. Assistance</b>\n• Contactez l'assistance avec votre commande et une brève description du problème. Ne partagez jamais vos mots de passe.",
+    # order dates and the result marks (the legend under My orders; {zone} = the shop's time zone)
+    "orders_legend": "✅ code reçu · ❌ pas de code, rien débité\n🕒 Heure : {zone}",
+    "card_bought": "🕒 Commandé : {when}",
+    # posts to the shop owner's channel (app/channel.py)
+    "ch_deposit": "💰 <b>Recharge ajoutée</b>",
+    "ch_button": "🛒 Commander dans le bot",
 }

@@ -14,11 +14,11 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app import currency, payments, repo, selling
+from app import channel, clock, currency, payments, repo, selling
 from app.bots.callbacks import Adm, Dep, Nav
 from app.config import settings
 from app.i18n import t
-from app.models import Member, Reseller
+from app.models import Member, Order, Reseller
 from app.numberhub import NumberHubError, dec
 from app.texts import esc, usd as money
 
@@ -158,6 +158,8 @@ async def dashboard(reseller: Reseller):
     kb.button(text="🆘 Support contact", callback_data=Adm(a="support"))
     kb.button(text="🚫 Block / unblock", callback_data=Adm(a="block"))
     kb.button(text="🗂 Country list", callback_data=Adm(a="list"))
+    kb.button(text="🕒 Time zone", callback_data=Adm(a="tz"))
+    kb.button(text="📢 Channel" + (" ⚠️" if getattr(reseller, "channel_err", None) else ""), callback_data=Adm(a="chan"))
     # Email codes: a mailbox for one verification mail, sold like a number.
     email_on = getattr(reseller, "email_on", None) != 0
     kb.button(text="📧 Email codes: on" if email_on else "📧 Email codes: off",
@@ -176,7 +178,7 @@ async def dashboard(reseller: Reseller):
               callback_data=Adm(a="esim", arg="off" if esim_on else "on"))
     kb.button(text="🔄 Refresh", callback_data=Adm(a="home"))
     kb.button(text="🏠 Menu", callback_data=Nav(to="menu"))
-    kb.adjust(1, 2, 2, 2, 2, 2, 1, 2, 2, 2)
+    kb.adjust(1, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2)
     return text, kb.as_markup()
 
 
@@ -346,6 +348,9 @@ async def settle_deposit(bot, reseller: Reseller, deposit_id: int, approve: bool
                     support=support_label(reseller, lang))
         from app.texts import after_credit_kb
         await selling.send(bot, member.telegram_id, msg, after_credit_kb(member) if approve else None)
+        if approve:
+            from app import channel
+            await channel.post_deposit(reseller.id, member.id, dep.credited)   # the owner's channel, when connected
     return dep, member
 
 
@@ -708,7 +713,202 @@ def _bc_mark(text: str) -> str:
     return hashlib.blake2s(str(text).encode(), digest_size=4).hexdigest()
 
 
+# ─── the shop's clock, one customer's purchases, the owner's channel ──────────
+TZ_QUICK = ((420, "WIB · UTC+7"), (480, "WITA · UTC+8"), (540, "WIT · UTC+9"), (0, "UTC"))
+CUSTOMER_PAGE = 8
+TX_LABEL = {"payment": "top-up paid", "deposit": "deposit you approved", "credit": "added by you",
+            "debit": "removed by you", "charge": "order charged"}
+
+
+def tz_screen(reseller: Reseller, note: str = ""):
+    """Admin → 🕒 Time zone: the zone every date in this shop is shown in."""
+    import datetime as dt
+    now_min = clock.offset_of(reseller)
+    here = clock.local(dt.datetime.now(dt.timezone.utc), now_min)
+    lines = ["🕒 <b>Time zone</b>", "",
+             f"Dates in your bot (orders, top-ups, this panel) are shown in <b>{clock.utc_label(now_min)}</b>"
+             + ("." if reseller.tz_min is not None else " — the default for your shop."),
+             f"There it is now <b>{here.strftime('%d/%m/%Y %H:%M')}</b>.", "",
+             "Pick your zone, or tap ✏️ Other and send it as a UTC offset: <code>+7</code>, <code>-5</code>, "
+             "<code>+5:30</code>."]
+    if note:
+        lines = [note, ""] + lines
+    kb = InlineKeyboardBuilder()
+    for minutes, name in TZ_QUICK:
+        kb.button(text=("✅ " if minutes == now_min else "") + name, callback_data=Adm(a="tz_set", arg=str(minutes)))
+    kb.button(text="✏️ Other", callback_data=Adm(a="tz_other"))
+    kb.button(text="⬅️ Admin panel", callback_data=Adm(a="home"))
+    kb.adjust(2, 2, 1, 1)
+    return "\n".join(lines), kb.as_markup()
+
+
+def _who(member: Member) -> str:
+    tag = f" @{esc(member.username)}" if member.username else (f" {esc(member.full_name)}" if member.full_name else "")
+    return f"<code>{member.telegram_id}</code>{tag}"
+
+
+async def customer_screen(reseller: Reseller, member: Member, note: str = ""):
+    """One customer, for an owner checking a claim ("my balance did not come back"):
+    what they have, what came in, what was charged, and how every order ended."""
+    s = await repo.member_summary(member.id)
+    charged_n = sum(n for _st, se, n, _t in s["orders"] if se == Order.CHARGED)
+    open_n = sum(n for _st, se, n, _t in s["orders"] if se == Order.UNSETTLED)
+    freed = {st: n for st, se, n, _t in s["orders"] if se == Order.RELEASED}
+    freed_n = sum(freed.values())
+    total_n = sum(n for _st, _se, n, _t in s["orders"])
+    w = s["wallet"]
+
+    def part(kind):
+        return w.get(kind, (0, Decimal("0")))
+    paid_n = part("payment")[0] + part("deposit")[0]
+    paid = part("payment")[1] + part("deposit")[1]
+    lines = [f"👤 <b>Customer</b> {_who(member)}" + (" 🚫 blocked" if member.is_blocked else ""),
+             f"Joined {clock.full(member.created_at)} · last here {clock.full(member.last_seen_at)}", "",
+             f"💰 Balance: <b>{money(member.balance)}</b>",
+             f"Reserved by orders running now: <b>{money(member.held)}</b> → can spend <b>{money(member.available)}</b>",
+             "", "<b>Money in</b>",
+             f"• Top-ups: <b>{money(paid)}</b> ({paid_n})",
+             f"• Added by you: <b>{money(part('credit')[1])}</b> ({part('credit')[0]})",
+             f"• Removed by you: <b>{money(-part('debit')[1])}</b> ({part('debit')[0]})",
+             "<b>Money out</b>",
+             f"• Charged for delivered orders: <b>{money(-part('charge')[1])}</b> ({part('charge')[0]})",
+             "", f"<b>Orders</b>: {total_n}",
+             f"✅ {charged_n} delivered and charged",
+             f"❌ {freed_n} ended with nothing delivered, <b>not charged</b>"
+             + (f" (cancelled {freed.get('canceled', 0)}, no code {freed.get('expired', 0)}, "
+                f"not bought {freed.get('failed', 0)})" if freed_n else ""),
+             f"▫️ {open_n} running now (price reserved, not charged yet)"]
+    total_rows = sum(v[1] for v in w.values())
+    if w and abs(total_rows - Decimal(str(member.balance))) < Decimal("0.005"):
+        lines += ["", "✔️ Top-ups, your changes and charges add up exactly to this balance."]
+    lines += ["", "<i>The price of an order is only reserved while it runs. When it ends without a code the reserve "
+                  "goes back by itself; nothing is taken.</i>"]
+    if note:
+        lines = [note, ""] + lines
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🧾 Orders", callback_data=Adm(a="cust_o", arg=f"{member.id}|0"))
+    kb.button(text="💳 Wallet history", callback_data=Adm(a="cust_w", arg=f"{member.id}|0"))
+    kb.button(text="🔎 Another customer", callback_data=Adm(a="lookup"))
+    kb.button(text="⬅️ Customers", callback_data=Adm(a="members"))
+    kb.adjust(2, 1, 1)
+    return "\n".join(lines), kb.as_markup()
+
+
+def _order_line(o) -> str:
+    """One order as the owner reads it: result, time, what, price, and what happened to the money."""
+    from app.bots.reseller import order_mark
+    from app.numberhub import flag
+    kind = getattr(o, "kind", "sms")
+    number = f" <code>+{esc(str(o.phone).lstrip('+'))}</code>" if o.phone and kind in ("sms", "rent") else ""
+    if kind == "email":
+        what = f"📧 {esc(o.service_name or o.service)}" + (f" <code>{esc(o.phone)}</code>" if o.phone else "")
+    elif kind == "proxy":
+        what = f"🌐 {esc(o.country)} GB"
+    elif kind == "esim":
+        what = f"🌍 {esc(o.service_name or o.service)}"
+    else:
+        what = (("📅 " if kind == "rent" else "") + f"{esc(o.service_name or o.service)} {flag(o.country_iso)}{number}")
+    if o.settled == Order.CHARGED:
+        result = "delivered — <b>charged</b>"
+    elif o.status == "failed":
+        result = f"not bought ({esc(o.fail_reason or 'no number')}) — not charged"
+    elif o.status == "canceled":
+        result = "cancelled — not charged, reserve returned"
+    elif o.status == "expired":
+        result = "no code arrived — not charged, reserve returned"
+    elif o.settled == Order.RELEASED:
+        result = "ended — not charged, reserve returned"
+    else:
+        result = "running now — price reserved, not charged yet"
+    mark = order_mark(o) or "▫️"
+    return (f"{mark} <b>{clock.short(o.created_at)}</b> · {what} · {money(o.member_price)}\n"
+            f"      #{o.id} · {result}")
+
+
+def _pager(kb: InlineKeyboardBuilder, action: str, member_id: int, page: int, pages: int) -> int:
+    n = 0
+    if page > 0:
+        kb.button(text=f"◀️ {page}/{pages}", callback_data=Adm(a=action, arg=f"{member_id}|{page - 1}")); n += 1
+    if page < pages - 1:
+        kb.button(text=f"{page + 2}/{pages} ▶️", callback_data=Adm(a=action, arg=f"{member_id}|{page + 1}")); n += 1
+    return n
+
+
+async def customer_orders_screen(reseller: Reseller, member: Member, page: int = 0):
+    total = await repo.member_orders_all_count(member.id)
+    pages = max(1, -(-total // CUSTOMER_PAGE))
+    page = max(0, min(int(page), pages - 1))
+    rows = await repo.member_orders_all(member.id, limit=CUSTOMER_PAGE, offset=page * CUSTOMER_PAGE)
+    lines = [f"🧾 <b>Orders of</b> {_who(member)}", f"{total} in all, newest first · times in {clock.label()}", ""]
+    lines += [_order_line(o) for o in rows] or ["No orders yet."]
+    kb = InlineKeyboardBuilder()
+    nav = _pager(kb, "cust_o", member.id, page, pages)
+    kb.button(text="⬅️ Customer", callback_data=Adm(a="cust", arg=str(member.id)))
+    kb.adjust(*([nav] if nav else []), 1)
+    return "\n".join(lines), kb.as_markup()
+
+
+async def customer_wallet_screen(reseller: Reseller, member: Member, page: int = 0):
+    total = await repo.member_wallet_count(member.id)
+    pages = max(1, -(-total // (CUSTOMER_PAGE * 2)))
+    page = max(0, min(int(page), pages - 1))
+    rows = await repo.member_wallet_rows(member.id, limit=CUSTOMER_PAGE * 2, offset=page * CUSTOMER_PAGE * 2)
+    lines = [f"💳 <b>Wallet history of</b> {_who(member)}",
+             f"{total} rows, newest first · times in {clock.label()} · balance now <b>{money(member.balance)}</b>", ""]
+    for tx in rows:
+        amount = Decimal(str(tx.amount))
+        sign = "+" if amount >= 0 else "−"
+        lines.append(f"<b>{clock.short(tx.created_at)}</b> · {TX_LABEL.get(tx.kind, esc(tx.kind))} "
+                     f"<b>{sign}{money(abs(amount))}</b>" + (f" · order #{tx.order_id}" if tx.order_id else ""))
+    if not rows:
+        lines.append("Nothing yet: no top-up, no charge.")
+    kb = InlineKeyboardBuilder()
+    nav = _pager(kb, "cust_w", member.id, page, pages)
+    kb.button(text="⬅️ Customer", callback_data=Adm(a="cust", arg=str(member.id)))
+    kb.adjust(*([nav] if nav else []), 1)
+    return "\n".join(lines), kb.as_markup()
+
+
+def channel_screen(reseller: Reseller, note: str = ""):
+    """Admin → 📢 Channel: posts to the owner's own channel (app/channel.py)."""
+    lines = ["📢 <b>Channel posts</b>", ""]
+    kb = InlineKeyboardBuilder()
+    if not channel.connected(reseller):
+        lines += ["Show your channel that your shop is alive: I can post there each time a customer receives a code "
+                  "and each time a top-up is added.", "",
+                  "A post never shows who the customer is. The number is masked "
+                  f"(<code>{channel.mask_phone('6283176108113')}</code>) and a top-up shows a masked ID only.", "",
+                  "<b>To connect</b>",
+                  "1. Add me to your channel as an administrator with the right to <b>post messages</b>.",
+                  "2. Tap 🔗 Connect a channel, then forward me any post from that channel (or send its @username)."]
+        kb.button(text="🔗 Connect a channel", callback_data=Adm(a="channel"))
+        sizes = [1]
+    else:
+        codes, deps = reseller.channel_codes != 0, reseller.channel_deposits != 0
+        lines += [f"Channel: <b>{esc(reseller.channel_title or str(reseller.channel_id))}</b>",
+                  ("⚠️ I can't post there right now. Make me an administrator of the channel with the right to post "
+                   "messages, then tap 🔁 Try again." if reseller.channel_err else "✅ Connected."), "",
+                  f"Codes received: <b>{'on' if codes else 'off'}</b>",
+                  f"Top-ups added: <b>{'on' if deps else 'off'}</b>", "",
+                  "<i>Numbers and customer IDs are masked in every post.</i>"]
+        kb.button(text="🔕 Codes: turn off" if codes else "🔔 Codes: turn on",
+                  callback_data=Adm(a="chan_codes", arg="off" if codes else "on"))
+        kb.button(text="🔕 Top-ups: turn off" if deps else "🔔 Top-ups: turn on",
+                  callback_data=Adm(a="chan_deps", arg="off" if deps else "on"))
+        kb.button(text="🔁 Try again" if reseller.channel_err else "📨 Send a test post", callback_data=Adm(a="chan_test"))
+        kb.button(text="🔗 Change channel", callback_data=Adm(a="channel"))
+        kb.button(text="🗑 Disconnect", callback_data=Adm(a="chan_off"))
+        sizes = [2, 1, 2]
+    if note:
+        lines = [note, ""] + lines
+    kb.button(text="⬅️ Admin panel", callback_data=Adm(a="home"))
+    kb.adjust(*sizes, 1)
+    return "\n".join(lines), kb.as_markup()
+
+
 PROMPTS = {
+    "lookup": "🔎 <b>Look up a customer</b>\n\nSend the customer's ID or @username to see their balance, every order with its date and what was charged.\n\n<i>Customers find their ID under 💰 Balance in your bot.</i>",
+    "channel": "🔗 <b>Connect a channel</b>\n\n1. Add me to your channel as an administrator with the right to <b>post messages</b>.\n2. Forward me any post from that channel, or send its @username.",
     "add": "➕ <b>Add balance</b>\n\nSend the customer's ID (or @username) and the amount.\nExample: <code>123456789 5</code>\n\n<i>Customers find their ID under 💰 Balance.</i>",
     "remove": "➖ <b>Remove balance</b>\n\nSend the customer's ID (or @username) and the amount.\nExample: <code>123456789 2.50</code>",
     "markup": "💲 <b>Your commission</b>\n\nSend the percent you add on top of NumberHub's price (0–{max}). Now: <b>{now}%</b>.\nExample: <code>30</code> — a $1.00 number sells for $1.30 and you earn $0.30.",
@@ -816,8 +1016,53 @@ def register(r: Router) -> None:
             if not rows:
                 lines.append("No customers yet. Share your bot link to get the first ones.")
             kb = InlineKeyboardBuilder()
+            kb.button(text="🔎 Look up a customer", callback_data=Adm(a="lookup"))
             kb.button(text="⬅️ Admin panel", callback_data=Adm(a="home"))
+            kb.adjust(1)
             await show(c, "\n".join(lines), kb.as_markup())
+        elif a == "tz":
+            await show(c, *tz_screen(reseller))
+        elif a == "tz_set":
+            minutes = int(callback_data.arg) if callback_data.arg.lstrip("-").isdigit() else None
+            if minutes is None or not clock.MIN_OFFSET <= minutes <= clock.MAX_OFFSET:
+                await show(c, *tz_screen(reseller))
+            else:
+                await repo.update_reseller(reseller.id, tz_min=minutes)
+                fresh = await repo.get_reseller(reseller.id)
+                await show(c, *tz_screen(fresh, f"✅ Time zone set to <b>{clock.utc_label(minutes)}</b>."))
+        elif a == "tz_other":
+            await state.set_state(AdminForm.tz)
+            kb = InlineKeyboardBuilder()
+            kb.button(text="✖️ Cancel", callback_data=Adm(a="tz"))
+            await show(c, "🕒 Send your time zone as a UTC offset.\nExamples: <code>+7</code> (Jakarta), "
+                          "<code>+3</code>, <code>-5</code>, <code>+5:30</code>", kb.as_markup())
+        elif a in ("cust", "cust_o", "cust_w"):
+            ref, _, page = callback_data.arg.partition("|")
+            member = await repo.member_of(reseller.id, int(ref)) if ref.isdigit() else None
+            if member is None:
+                await c.answer("That customer is not in this shop.", show_alert=True)
+                return
+            if a == "cust":
+                await show(c, *await customer_screen(reseller, member))
+            elif a == "cust_o":
+                await show(c, *await customer_orders_screen(reseller, member, int(page) if page.isdigit() else 0))
+            else:
+                await show(c, *await customer_wallet_screen(reseller, member, int(page) if page.isdigit() else 0))
+        elif a == "chan":
+            await show(c, *channel_screen(reseller))
+        elif a in ("chan_codes", "chan_deps") and callback_data.arg in ("on", "off"):
+            field = "channel_codes" if a == "chan_codes" else "channel_deposits"
+            await repo.update_reseller(reseller.id, **{field: 1 if callback_data.arg == "on" else 0})
+            await show(c, *channel_screen(await repo.get_reseller(reseller.id)))
+        elif a == "chan_test":
+            sent = await channel.test_post(reseller, c.bot)
+            note = ("✅ A test post is in your channel." if sent else
+                    "❌ The post did not go out. Make me an administrator of the channel with the right to post "
+                    "messages, then tap 🔁 Try again.")
+            await show(c, *channel_screen(await repo.get_reseller(reseller.id), note))
+        elif a == "chan_off":
+            await channel.disconnect(reseller)
+            await show(c, *channel_screen(await repo.get_reseller(reseller.id), "🗑 Channel disconnected."))
         elif a == "broadcast" and reseller.status == Reseller.SUSPENDED:
             await c.answer("This bot was disabled by the platform: broadcasts are off.", show_alert=True)
             return
@@ -985,6 +1230,67 @@ def register(r: Router) -> None:
         if amount is None:
             return None, None, "❌ The amount must be a positive number, e.g. <code>5</code> or <code>2.50</code>."
         return member, amount, None
+
+    @r.message(StateFilter(AdminForm.tz), F.text)
+    @owner_only
+    async def f_tz(m: Message, reseller: Reseller, state: FSMContext, is_owner: bool = False):
+        minutes = clock.parse_offset(m.text)
+        if minutes is None:
+            kb = InlineKeyboardBuilder()
+            kb.button(text="✖️ Cancel", callback_data=Adm(a="tz"))
+            await m.answer("❌ Send a UTC offset between -12 and +14, e.g. <code>+7</code>, <code>-5</code> or "
+                           "<code>+5:30</code>.", reply_markup=kb.as_markup())
+            return
+        await state.clear()
+        await repo.update_reseller(reseller.id, tz_min=minutes)
+        fresh = await repo.get_reseller(reseller.id)
+        await reply(m, tz_screen(fresh, f"✅ Time zone set to <b>{clock.utc_label(minutes)}</b>."))
+
+    @r.message(StateFilter(AdminForm.lookup), F.text)
+    @owner_only
+    async def f_lookup(m: Message, reseller: Reseller, state: FSMContext, is_owner: bool = False):
+        try:
+            member = await repo.find_member(reseller.id, (m.text or "").split()[0] if (m.text or "").split() else "")
+        except repo.AmbiguousMember:
+            await m.answer(AMBIGUOUS, reply_markup=_cancel_kb())
+            return
+        if member is None:
+            await m.answer("❌ No customer with that ID or username. They must open your bot once first.",
+                           reply_markup=_cancel_kb())
+            return
+        await state.clear()
+        await reply(m, await customer_screen(reseller, member))
+
+    @r.message(StateFilter(AdminForm.channel))
+    @owner_only
+    async def f_channel(m: Message, reseller: Reseller, state: FSMContext, is_owner: bool = False):
+        origin = getattr(m, "forward_origin", None)
+        chat = getattr(origin, "chat", None) or getattr(m, "forward_from_chat", None)
+        ref = None
+        if chat is not None:
+            ref = chat.id
+        else:
+            text = (m.text or "").strip()
+            text = re.sub(r"^(?:https?://)?t\.me/", "@", text)
+            if re.fullmatch(r"@[A-Za-z][A-Za-z0-9_]{3,31}", text):
+                ref = text
+            elif re.fullmatch(r"-100\d{5,15}", text):
+                ref = int(text)
+        back = InlineKeyboardBuilder()
+        back.button(text="✖️ Cancel", callback_data=Adm(a="chan"))
+        if ref is None:
+            await m.answer("Forward me a post from your channel, or send its @username.", reply_markup=back.as_markup())
+            return
+        ok, info = await channel.connect(m.bot, reseller, ref)
+        if not ok:
+            await m.answer(channel.PROBLEM.get(info, channel.PROBLEM["not_found"]), reply_markup=back.as_markup())
+            return
+        await state.clear()
+        fresh = await repo.get_reseller(reseller.id)
+        sent = await channel.test_post(fresh, m.bot)
+        note = (f"✅ Connected to <b>{esc(info)}</b>. A test post is there now." if sent else
+                f"✅ Connected to <b>{esc(info)}</b>, but the test post did not go out. Tap 🔁 Try again.")
+        await reply(m, channel_screen(await repo.get_reseller(reseller.id), note))
 
     @r.message(StateFilter(AdminForm.add), F.text)
     @owner_only

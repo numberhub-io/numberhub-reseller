@@ -117,6 +117,17 @@ class Reseller(Base):
     # 0 = off, anything else on. At most a few a day; the morning report has the rest.
     sale_notes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     report_day: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # The shop's clock (app/clock.py): minutes east of UTC for the dates its customers
+    # and its owner read. None = Jakarta time in a shop that shows rupiah, else UTC.
+    tz_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Posts to the owner's own channel (app/channel.py): the channel, what goes there
+    # (0 = off, anything else on: a code a customer received, a top-up that was added)
+    # and why the last post failed (None = it works; the owner is told once).
+    channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    channel_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    channel_codes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    channel_deposits: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    channel_err: Mapped[str | None] = mapped_column(String(64), nullable=True)
     welcome_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     support_contact: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default=ACTIVE, index=True)

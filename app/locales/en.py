@@ -50,7 +50,7 @@ T = {
     "st_received": "✅ <b>Code received</b>",
     "st_completed": "✅ <b>Done</b>",
     "st_canceled": "❌ Cancelled — {price} returned to your balance",
-    "st_expired": "⌛ No code arrived — {price} returned to your balance",
+    "st_expired": "❌ No code arrived — {price} returned to your balance",
     "st_failed": "❌ Could not get a number — {price} returned to your balance",
     "card_code": "🔑 Code: <code>{code}</code>",
     "code_flash": "📞 The code came as a phone call from this number: enter its last digits, <code>{last6}</code> (or <code>{last4}</code> if the app asks for 4).",
@@ -71,7 +71,7 @@ T = {
     "toast_stale": "This button is from an old message — here is the menu.",
     "msg_code": "🔑 <b>Code: <code>{code}</code></b>\n{service} · <code>{phone}</code>",
     "msg_ready": "📱 Your number is ready: <code>{phone}</code>\n{service} · waiting for the SMS…",
-    "msg_refunded": "⌛ No code arrived for {service}. {price} is back on your balance.\nTry another country — you only pay when it works.",
+    "msg_refunded": "❌ No code arrived for {service}. {price} is back on your balance.\nTry another country — you only pay when it works.",
     "msg_credited": "💰 <b>{amount} added to your balance.</b>\nBalance: <b>{balance}</b>",
     "msg_debited": "💰 {amount} was removed from your balance. Balance: <b>{balance}</b>",
     # errors
@@ -182,9 +182,9 @@ T = {
     'btn_email_again': '📧 Another mailbox',
     'email_st_waiting': '⏳ Waiting for the mail — <b>{left}</b> left',
     'email_st_received': '✅ <b>Mail received</b>',
-    'email_st_expired': '⌛ No mail arrived — {price} returned to your balance',
+    'email_st_expired': '❌ No mail arrived — {price} returned to your balance',
     'email_card_held': '💵 {price} reserved — charged only if a mail arrives',
-    'email_msg_refunded': '⌛ No mail arrived for {site}. {price} is back on your balance.\nTry another mailbox type — you only pay when it works.',
+    'email_msg_refunded': '❌ No mail arrived for {site}. {price} is back on your balance.\nTry another mailbox type — you only pay when it works.',
     'email_st_buying': '⏳ Getting your mailbox…',
     'email_st_failed': '❌ Could not get a mailbox — {price} returned to your balance',
     'email_card_title': '📧 <b>{site}</b>',
@@ -283,4 +283,10 @@ T = {
     # the terms of use (menu button and /terms); {orders} = the My orders button's label
     "btn_terms": '📜 Terms',
     "terms_text": '📜 <b>Terms of use</b>\n\n<b>1. Numbers for verification codes</b>\n• You get a temporary virtual number to receive a verification code. It is not an account and not a number you own.\n• Whether an app accepts the number, and whether it later restricts or bans the account, is decided by that app. A registration cannot be guaranteed.\n\n<b>2. You pay only when the code arrives</b>\n• The price is reserved when you order and charged only when a code arrives. No code, no charge.\n• Once a code has arrived, the order is delivered. A code the app rejects, or an account it restricts later, is not refunded.\n• More codes on the same number during the order cost nothing extra.\n\n<b>3. Cancelling</b>\n• An order still searching for a number can be cancelled at any time.\n• Once you have a number, Cancel opens about 2 minutes later and stays open until a code arrives.\n• An order that gets no code ends by itself (usually after 20 minutes) and is not charged.\n\n<b>4. Rented numbers</b>\n• Paid when you rent. You can give a rental back for a full refund from 2 to 20 minutes after renting, if no SMS has arrived. After that it runs to its end and is not refunded.\n\n<b>5. Email codes</b>\n• A mailbox receives one email from the site you chose. It is charged when that email arrives.\n\n<b>6. eSIM and proxies</b>\n• An eSIM gives mobile data only: no phone number, calls or SMS. It is paid when bought, and a delivered eSIM is not refunded.\n• A proxy package is paid when bought and is valid for 30 days; unused data expires with it. Its login and password stay on the order in {orders}.\n\n<b>7. Balance and payments</b>\n• Your balance can only be spent on purchases here. It is not paid out or refunded, except where the law requires it.\n• For crypto payments, send the exact amount on the network shown, before the payment link expires. Money sent on another network or too late can be lost.\n\n<b>8. Delivery and prices</b>\n• Not every number receives a code: the app decides. Your IP address, device and repeated attempts can affect it. If no code comes, wait a little or try another country.\n• Prices and stock change all the time. You always see the price before you buy.\n\n<b>9. Fair use</b>\n• Abuse, fraud and automated mass requests are not allowed. Purchases may be paused for an account or a service to stop abuse.\n• Use the service lawfully and follow the rules of the apps you sign up to. We are not responsible for accounts an app suspends or bans.\n\n<b>10. Support</b>\n• Contact support with your order and a short description of the problem. Never share your passwords with anyone.',
+    # order dates and the result marks (the legend under My orders; {zone} = the shop's time zone)
+    "orders_legend": "✅ code received · ❌ no code, not charged\n🕒 Times are {zone}",
+    "card_bought": "🕒 Ordered: {when}",
+    # posts to the shop owner's channel (app/channel.py)
+    "ch_deposit": "💰 <b>Top-up added</b>",
+    "ch_button": "🛒 Order in the bot",
 }

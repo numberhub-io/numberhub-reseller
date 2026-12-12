@@ -57,11 +57,14 @@ def with_shop(fn):
     @functools.wraps(fn)
     async def wrapper(*args, **kwargs):
         from app.models import Reseller
+        from app import clock
         shop = kwargs.get("reseller") or next((a for a in args if isinstance(a, Reseller)), None)
         token = _current.set(for_shop(shop))
+        tick = clock.set_for(shop)              # and its times in the shop's zone (app/clock.py)
         try:
             return await fn(*args, **kwargs)
         finally:
+            clock.reset(tick)
             _current.reset(token)
     return wrapper
 

@@ -69,7 +69,8 @@ async def update_reseller(reseller_id: int, **values) -> None:
                "kasera_key_enc", "kasera_rate", "key_by_owner", "email_on", "kasera_auto", "kasera_extra",
                "pay_note", "proxy_on", "rent_on", "esim_on", "suspended_from",
                "markup_email", "markup_proxy", "markup_rent", "markup_esim",
-               "kasera_fee_customer", "price_currency", "show_rate", "hide_empty", "carrier_on"}
+               "kasera_fee_customer", "price_currency", "show_rate", "hide_empty", "carrier_on",
+               "tz_min", "channel_id", "channel_title", "channel_codes", "channel_deposits", "channel_err"}
     values = {k: v for k, v in values.items() if k in allowed}
     if values:
         async with session_factory() as s:
@@ -604,6 +605,59 @@ async def member_order_count(member_id: int, exclude: tuple[int, ...] = ()) -> i
         if exclude:
             q = q.where(Order.id.not_in(list(exclude)))
         return int((await s.execute(q)).scalar_one())
+
+
+async def member_of(reseller_id: int, member_id: int) -> Member | None:
+    """This shop's customer by the platform's own id; None for another shop's."""
+    async with session_factory() as s:
+        q = select(Member).where(Member.id == member_id, Member.reseller_id == reseller_id)
+        return (await s.execute(q)).scalars().first()
+
+
+async def member_summary(member_id: int) -> dict:
+    """What the owner needs to check one customer's claim: every order by how it ended
+    and what it cost, and every wallet row by kind. Counts and sums only.
+
+    orders: [(status, settled, count, sum of member_price)], wallet: {kind: (count, sum)}"""
+    async with session_factory() as s:
+        orders = (await s.execute(
+            select(Order.status, Order.settled, func.count(), func.coalesce(func.sum(Order.member_price), 0))
+            .where(Order.member_id == member_id).group_by(Order.status, Order.settled))).all()
+        wallet = (await s.execute(
+            select(MemberTx.kind, func.count(), func.coalesce(func.sum(MemberTx.amount), 0))
+            .where(MemberTx.member_id == member_id).group_by(MemberTx.kind))).all()
+    return {"orders": [(st, int(se or 0), int(n), Decimal(str(total))) for st, se, n, total in orders],
+            "wallet": {kind: (int(n), Decimal(str(total))) for kind, n, total in wallet}}
+
+
+async def member_orders_all(member_id: int, limit: int = 10, offset: int = 0) -> list[Order]:
+    """Every order of a customer, newest first, also the purchases that did not happen
+    (the customer's own list leaves those out; the owner checking a claim needs them)."""
+    async with session_factory() as s:
+        q = (select(Order).where(Order.member_id == member_id)
+             .order_by(Order.created_at.desc(), Order.id.desc()).limit(limit).offset(offset))
+        return list((await s.execute(q)).scalars())
+
+
+async def member_orders_all_count(member_id: int) -> int:
+    async with session_factory() as s:
+        return int((await s.execute(select(func.count()).select_from(Order)
+                                    .where(Order.member_id == member_id))).scalar_one())
+
+
+async def member_wallet_rows(member_id: int, limit: int = 10, offset: int = 0) -> list[MemberTx]:
+    """A customer's wallet rows, newest first: top-ups, what the owner added or removed,
+    and every charge with its order."""
+    async with session_factory() as s:
+        q = (select(MemberTx).where(MemberTx.member_id == member_id)
+             .order_by(MemberTx.created_at.desc(), MemberTx.id.desc()).limit(limit).offset(offset))
+        return list((await s.execute(q)).scalars())
+
+
+async def member_wallet_count(member_id: int) -> int:
+    async with session_factory() as s:
+        return int((await s.execute(select(func.count()).select_from(MemberTx)
+                                    .where(MemberTx.member_id == member_id))).scalar_one())
 
 
 IN_USE_ESIM_DAYS = 90
