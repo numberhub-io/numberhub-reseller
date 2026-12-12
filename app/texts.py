@@ -9,7 +9,7 @@ from decimal import Decimal
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app import clock, currency
+from app import clock, currency, shoplink
 from app.bots.callbacks import Cty, Em, Nav, Ord, OrdNow, Svc
 from app.i18n import t
 from app.models import Member, Order
@@ -164,7 +164,7 @@ def order_card(member: Member, order: Order) -> tuple[str, InlineKeyboardMarkup]
         kb.adjust(1, 2)            # the offer on a row of its own
     else:
         kb.adjust(2)
-    return "\n".join(lines), kb.as_markup()
+    return "\n".join(lines), shoplink.under(kb.as_markup())
 
 
 def after_credit_kb(member: Member) -> InlineKeyboardMarkup:

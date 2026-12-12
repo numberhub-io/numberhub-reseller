@@ -70,7 +70,8 @@ async def update_reseller(reseller_id: int, **values) -> None:
                "pay_note", "proxy_on", "rent_on", "esim_on", "suspended_from",
                "markup_email", "markup_proxy", "markup_rent", "markup_esim",
                "kasera_fee_customer", "price_currency", "show_rate", "hide_empty", "carrier_on",
-               "tz_min", "channel_id", "channel_title", "channel_codes", "channel_deposits", "channel_err"}
+               "tz_min", "channel_id", "channel_title", "channel_codes", "channel_deposits", "channel_err",
+               "link_label", "link_url"}
     values = {k: v for k, v in values.items() if k in allowed}
     if values:
         async with session_factory() as s:

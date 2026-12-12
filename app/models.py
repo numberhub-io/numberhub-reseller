@@ -128,6 +128,10 @@ class Reseller(Base):
     channel_codes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     channel_deposits: Mapped[int | None] = mapped_column(Integer, nullable=True)
     channel_err: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The owner's own link (app/shoplink.py): a button under the menu, the price screen
+    # of a number and an order's card. Both set, or the shop has none.
+    link_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    link_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     welcome_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     support_contact: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default=ACTIVE, index=True)

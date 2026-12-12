@@ -1,6 +1,6 @@
 """Posts to the shop owner's own channel (a shop owner asked for it, 2026-12-12): one
 short post when a customer received a code, one when a top-up was added, so the
-channel shows that the shop is alive.
+channel shows that the shop is alive. A rented number posts each SMS it receives.
 
 Nothing in a post identifies a customer: a number shows its first and last digits
 only, a top-up shows no name and a masked ID. Posting is an extra, never part of a
@@ -103,6 +103,20 @@ def sale_text(order: Order, lang: str) -> str:
     return "\n".join(lines)
 
 
+def rental_text(order: Order, lang: str) -> str:
+    """An SMS arrived on a rented number. The post says that one came, for which app and
+    country and on which (masked) number; never the SMS itself."""
+    from app.numberhub import flag
+    from app.texts import esc, rent_service_label
+    lines = [t(lang, "st_received"),
+             f"📅 {esc(rent_service_label(lang, order.service, order.service_name))} · {flag(order.country_iso)} "
+             f"{esc(order.country_name or order.country)}"]
+    if order.phone:
+        lines.append(f"📱 <code>{mask_phone(order.phone)}</code>")
+    lines.append(f"🕒 {clock.full(_now())}")
+    return "\n".join(lines)
+
+
 def deposit_text(member, amount, lang: str) -> str:
     from app.texts import money
     return "\n".join([t(lang, "ch_deposit"), f"💵 {money(amount)}",
@@ -184,6 +198,12 @@ async def _sale(reseller: Reseller, order: Order) -> bool:
 
 
 @currency.with_shop
+async def _rental(reseller: Reseller, order: Order) -> bool:
+    lang = await post_language(reseller)
+    return _enqueue(reseller.id, rental_text(order, lang), _button(reseller, lang))
+
+
+@currency.with_shop
 async def _deposit(reseller: Reseller, member, amount) -> bool:
     lang = await post_language(reseller)
     return _enqueue(reseller.id, deposit_text(member, amount, lang), _button(reseller, lang))
@@ -201,6 +221,21 @@ async def post_sale(order: Order) -> bool:
         return await _sale(reseller, order)
     except Exception:  # noqa: BLE001
         log.warning("channel post for order %s not queued", getattr(order, "id", "?"), exc_info=True)
+        return False
+
+
+async def post_rental_sms(order: Order) -> bool:
+    """A rented number received an SMS: post that it did (the "codes" switch covers it).
+    True when a post was queued. Never raises."""
+    try:
+        if order is None or getattr(order, "kind", "sms") != "rent":
+            return False
+        reseller = await repo.get_reseller(order.reseller_id)
+        if not on(reseller, CODES):
+            return False
+        return await _rental(reseller, order)
+    except Exception:  # noqa: BLE001
+        log.warning("channel post for rental %s not queued", getattr(order, "id", "?"), exc_info=True)
         return False
 
 

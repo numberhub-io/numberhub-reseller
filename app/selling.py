@@ -2127,6 +2127,8 @@ async def sync_reseller(reseller: Reseller) -> None:
                 if await send_ex(bot, member.telegram_id, texts.rental_sms(member, fresh, one)) == "retry":
                     break               # Telegram is busy: the rest goes out next pass
                 announced += 1
+                from app import channel
+                _later(channel.post_rental_sms(fresh))     # the owner's channel, when they connected one
             new_codes = announced > fresh.codes_announced
             if new_codes:
                 await repo.set_codes_announced(fresh.id, announced)
