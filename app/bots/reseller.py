@@ -610,6 +610,13 @@ async def confirm_screen(reseller: Reseller, member: Member, lang: str, code: st
              available=money(member.available))
     if not row.get("in_stock"):
         text += t(lang, "confirm_queued")
+    # This app's codes rarely arrive here: say so before the purchase, and offer the
+    # countries where they do (selling.weak_route).
+    better = []
+    if selling.weak_route(row):
+        better = selling.better_countries(listed_countries(reseller, rows), row)
+        text += "\n\n" + t(lang, "confirm_low" if better else "confirm_low_alone", service=esc(name),
+                             country=esc(row.get("name") or cc))
     if note:
         text = f"{note}\n\n{text}"
     ops = selling.offered_carriers(reseller, row)
@@ -628,6 +635,9 @@ async def confirm_screen(reseller: Reseller, member: Member, lang: str, code: st
         # The carrier this customer chose for this app here, on the button that changes it.
         kb.button(text=t(lang, "carrier_line", carrier=carrier_name(mine) if mine else t(lang, "carrier_any")),
                   callback_data=Car(code=code, cc=str(cc)))
+        sizes.append(1)
+    for r in better:
+        kb.button(text=_country_label(r, shown_rate(reseller, r)), callback_data=Cty(code=code, cc=str(r["country"])))
         sizes.append(1)
     kb.button(text=t(lang, "btn_back"), callback_data=Svc(code=code, page=back_page))
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))

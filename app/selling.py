@@ -185,6 +185,35 @@ def _quality_key(r: dict):
     return (1 + tier, -(rate if rate is not None else 25), r["member_price"], r.get("name") or "")
 
 
+# A route where an app's codes rarely arrive (a shop owner, 2026-12-12: "they sometimes
+# never receive the Telegram code"; on that route 2 numbers in 55 had got one, on every
+# carrier, while the same app's numbers in other countries got theirs 4 times in 10).
+# Nothing in a shop can make the app send its SMS, so the price screen says so before
+# the purchase and offers the countries where that app's numbers do get their code.
+LOW_RATE = 10          # percent: under it the price screen warns
+BETTER_RATE = 20       # percent: a country is offered instead from here up
+
+
+def _known_rate(r: dict):
+    rate = r.get("rate")
+    return rate if isinstance(rate, (int, float)) and not isinstance(rate, bool) else None
+
+
+def weak_route(row: dict) -> bool:
+    """Do this app's numbers in this country rarely get their code?"""
+    rate = _known_rate(row)
+    return bool(row.get("rate_dead")) or (rate is not None and rate < LOW_RATE)
+
+
+def better_countries(rows: list[dict], row: dict, limit: int = 3) -> list[dict]:
+    """The countries to offer instead: a number right now and a known rate of
+    BETTER_RATE or more, the best first."""
+    out = [r for r in rows if str(r.get("country")) != str(row.get("country")) and r.get("in_stock")
+           and not r.get("rate_dead") and (_known_rate(r) or 0) >= BETTER_RATE]
+    out.sort(key=lambda r: (-_known_rate(r), r["member_price"], r.get("name") or ""))
+    return out[:limit]
+
+
 async def countries(reseller: Reseller, service: str, fresh: bool = False) -> list[dict]:
     key = (reseller.id, service)
     hit = _country_cache.get(key)

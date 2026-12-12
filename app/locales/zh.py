@@ -280,4 +280,7 @@ T = {
     # posts to the shop owner's channel (app/channel.py)
     "ch_deposit": "💰 <b>充值到账</b>",
     "ch_button": "🛒 在机器人中下单",
+    # the price screen of a route where this app's codes rarely arrive (selling.weak_route)
+    "confirm_low": "⚠️ {service} 的验证码很少能发到{country}的号码。这些国家更容易收到：",
+    "confirm_low_alone": "⚠️ {service} 的验证码很少能发到{country}的号码。",
 }
