@@ -7301,6 +7301,67 @@ async def test_shop_link_and_rental_posts():
     runtime._bots.pop(r.id, None)
 
 
+async def test_weak_route_warning():
+    """A shop owner (2026-12-12): customers sometimes never received one app's code on
+    one country's numbers. The app sends almost none there, on any carrier, and nothing
+    told the customer before the purchase."""
+    print("the price screen of a route where an app's codes rarely arrive")
+    from app.bots.reseller import confirm_screen
+    api = FakeNumberHub()
+    r = await make_reseller(api, bot_id=8415)
+    await repo.update_reseller(r.id, show_rate=1, hide_empty=0)
+    r = await repo.get_reseller(r.id)
+    m = await member(r, ALICE + 415, "9")
+
+    def row(cc, name, flag, price, stock=True, rate=None, low=False, dead=False):
+        return {"country": cc, "name": name, "flag": flag, "price": price, "price_max": price, "in_stock": stock,
+                "rate": rate, "rate_low": low, "rate_dead": dead, "collapsed": False}
+    api.countries["tg"] = [row("6", "Indonesia", "ID", "0.20", rate=4, low=True), row("33", "Colombia", "CO", "0.30", rate=39),
+                           row("187", "USA", "US", "1.00", rate=37), row("182", "Japan", "JP", "0.40", stock=False, rate=37),
+                           row("73", "Brazil", "BR", "0.25", rate=7, low=True), row("199", "Malta", "MT", "0.90", rate=37),
+                           row("43", "Germany", "DE", "0.80", rate=20), row("36", "Canada", "CA", "0.70")]
+    selling._country_cache.clear()
+
+    def offered(kb):
+        return [(b.text, Cty.unpack(b.callback_data).cc) for row_ in kb.inline_keyboard for b in row_
+                if (b.callback_data or "").startswith("c:")]
+
+    text, kb = await confirm_screen(r, m, "en", "tg", "6")
+    check("a route where the app's codes rarely arrive says so on its price screen, before the purchase",
+          "⚠️ Telegram codes rarely arrive on Indonesia numbers. These countries work better:" in text, text[-160:])
+    got = offered(kb)
+    check("…and offers the three best countries that have a number now, best first (the cheaper of two equals), "
+          "with price and rate",
+          [cc for _t, cc in got] == ["33", "199", "187"] and "Colombia" in got[0][0] and "39%" in got[0][0], str(got))
+    check("…never one with no number, one that is weak itself, or one with no record",
+          not ({"182", "73", "36"} & {cc for _t, cc in got}))
+    check("…and the purchase is still offered: the customer decides",
+          any((b.callback_data or "").startswith(("b:", "bo:")) for row_ in kb.inline_keyboard for b in row_))
+    text, kb = await confirm_screen(r, m, "en", "tg", "33")
+    check("a route that works carries no warning and offers nothing else", "rarely arrive" not in text and offered(kb) == [])
+    text, kb = await confirm_screen(r, m, "en", "tg", "36")
+    check("a route with no record is not called weak", "rarely arrive" not in text)
+    api.countries["tg"] = [row("6", "Indonesia", "ID", "0.20", rate=4, low=True), row("73", "Brazil", "BR", "0.25", rate=7, low=True)]
+    selling._country_cache.clear()
+    text, kb = await confirm_screen(r, m, "en", "tg", "6")
+    check("with no better country to offer the warning stands alone",
+          "⚠️ Telegram codes rarely arrive on Indonesia numbers." in text and "work better" not in text and offered(kb) == [])
+    api.countries["tg"] = [row("6", "Indonesia", "ID", "0.20", rate=None, dead=True), row("33", "Colombia", "CO", "0.30", rate=39)]
+    selling._country_cache.clear()
+    text, kb = await confirm_screen(r, m, "en", "tg", "6")
+    check("a route marked dead is warned about too", "rarely arrive" in text and [cc for _t, cc in offered(kb)] == ["33"])
+    await repo.update_reseller(r.id, show_rate=0)
+    selling._country_cache.clear()
+    text, kb = await confirm_screen(await repo.get_reseller(r.id), m, "id", "tg", "6")
+    check("a shop that hides the percentages still warns, in the customer's language, without a percentage",
+          "Kode Telegram jarang masuk ke nomor Indonesia" in text and "%" not in " ".join(t_ for t_, _cc in offered(kb)),
+          text[-120:])
+    check("every language has both sentences with their two placeholders",
+          all("{service}" in _table(lang)[k] and "{country}" in _table(lang)[k]
+              for lang in LANGS for k in ("confirm_low", "confirm_low_alone")))
+    selling._country_cache.clear()
+
+
 async def main():
     await init_db()
     test_prices()
@@ -7316,7 +7377,7 @@ async def main():
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
                test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
                test_why_after_cancel, test_get_number_now, test_orders_history, test_terms, test_quiet_shutdown,
-               test_order_dates_and_owner_tools, test_shop_link_and_rental_posts):
+               test_order_dates_and_owner_tools, test_shop_link_and_rental_posts, test_weak_route_warning):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001
