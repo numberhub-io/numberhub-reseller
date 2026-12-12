@@ -289,4 +289,7 @@ T = {
     # posts to the shop owner's channel (app/channel.py)
     "ch_deposit": "💰 <b>Top-up added</b>",
     "ch_button": "🛒 Order in the bot",
+    # the price screen of a route where this app's codes rarely arrive (selling.weak_route)
+    "confirm_low": "⚠️ {service} codes rarely arrive on {country} numbers. These countries work better:",
+    "confirm_low_alone": "⚠️ {service} codes rarely arrive on {country} numbers.",
 }

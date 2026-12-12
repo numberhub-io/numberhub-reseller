@@ -62,11 +62,28 @@ def url_of(raw: str | None) -> str | None:
     return text
 
 
+def default_label(url: str) -> str:
+    """The button text for a link sent with none: '📢 @name' for a Telegram link, the
+    site's name for any other."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    host = host[4:] if host.startswith("www.") else host
+    name = parts.path.strip("/").split("/")[0]
+    if host in ("t.me", "telegram.me") and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name):
+        return f"📢 @{name}"
+    return f"🔗 {host}"[:MAX_LABEL]
+
+
 def parse(raw: str | None) -> tuple[str, str] | None:
     """What the owner sends: the button text and the address, on two lines or as
-    'text | address'. The address may also come first."""
+    'text | address' (the address may also come first), or the address alone: it then
+    gets a button text of its own (default_label) that the owner can change."""
     text = (raw or "").strip()
     parts = [p.strip() for p in re.split(r"\n+|\s*\|\s*", text) if p.strip()]
+    if len(parts) == 1:
+        # Only a link: what an owner sends first (a shop owner did, within minutes).
+        url = url_of(parts[0])
+        return (default_label(url), url) if url else None
     if len(parts) != 2:
         return None
     for label_raw, url_raw in (parts, parts[::-1]):
