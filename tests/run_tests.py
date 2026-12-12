@@ -7182,9 +7182,14 @@ async def test_shop_link_and_rental_posts():
           shoplink.parse("📢 OTP & deposit live\nhttps://t.me/otplive") == ("📢 OTP & deposit live", "https://t.me/otplive")
           and shoplink.parse("https://t.me/otplive | Our channel") == ("Our channel", "https://t.me/otplive")
           and shoplink.parse("Our channel|@otplive") == ("Our channel", "https://t.me/otplive"))
-    check("…refused: one line, two links, a text that is too long",
-          [shoplink.parse(x) for x in ("https://t.me/otplive", "@one\n@two", "x" * 41 + "\nhttps://t.me/otplive", "",
-                                       "a\nb\nhttps://t.me/x")] == [None] * 5)
+    check("…refused: two links, a text that is too long, three lines, words with no link",
+          [shoplink.parse(x) for x in ("@one\n@two", "x" * 41 + "\nhttps://t.me/otplive", "",
+                                       "a\nb\nhttps://t.me/x", "just some words")] == [None] * 5)
+    check("a link alone is taken too, with a button text of its own: the channel's name, or the site's",
+          shoplink.parse("https://t.me/otplivefrommarga") == ("📢 @otplivefrommarga", "https://t.me/otplivefrommarga")
+          and shoplink.parse("@otplive") == ("📢 @otplive", "https://t.me/otplive")
+          and shoplink.parse("https://www.example.com/rules") == ("🔗 example.com", "https://www.example.com/rules")
+          and shoplink.parse("https://t.me/+AbCdEf123") == ("🔗 t.me", "https://t.me/+AbCdEf123"))
 
     session = FakeSession(bot_id=8414)
     bot = fake_bot(session)
@@ -7204,8 +7209,14 @@ async def test_shop_link_and_rental_posts():
           and "again and again" in session.last_text() and button(session, "Set my link") is not None)
     await dp.feed_update(bot, tap(OWNER, button(session, "Set my link")))
     await dp.feed_update(bot, msg(OWNER, "just some words"))
-    check("a message that is not a text and a link is refused, nothing is stored",
-          "two lines" in session.last_text() and (await repo.get_reseller(r.id)).link_url is None)
+    check("a message with no link in it is refused, nothing is stored",
+          "could not read a link" in session.last_text() and (await repo.get_reseller(r.id)).link_url is None)
+    await dp.feed_update(bot, msg(OWNER, "https://t.me/otplivefromshop"))
+    alone = await repo.get_reseller(r.id)
+    check("the link alone is saved, named after the channel, and the owner is told how to choose the text",
+          (alone.link_label, alone.link_url) == ("📢 @otplivefromshop", "https://t.me/otplivefromshop")
+          and "I named it" in session.last_text() and "two lines" in session.last_text(), session.last_text()[:200])
+    await dp.feed_update(bot, tap(OWNER, button(session, "Change the link")))
     await dp.feed_update(bot, msg(OWNER, "📢 OTP & deposit live\nhttps://t.me/otplivefromshop"))
     fresh = await repo.get_reseller(r.id)
     check("text and link are stored, and the screen shows them",

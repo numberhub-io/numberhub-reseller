@@ -893,10 +893,11 @@ def link_screen(reseller: Reseller, note: str = ""):
     return "\n".join(lines), kb.as_markup()
 
 
-LINK_PROMPT = ("🔗 Send the button text and the link on two lines.\n\nExample:\n"
+LINK_PROMPT = ("🔗 Send your link, for example <code>https://t.me/yourchannel</code> "
+               "(a Telegram @username works too).\n\n"
+               "To choose the button text yourself, send the text and the link on two lines:\n"
                "<code>📢 OTP &amp; deposit live\nhttps://t.me/yourchannel</code>\n\n"
-               f"The text can be up to {shoplink.MAX_LABEL} characters. The link must start with https:// "
-               "(a Telegram @username works too).")
+               f"The text can be up to {shoplink.MAX_LABEL} characters. The link must start with https://.")
 
 
 def channel_screen(reseller: Reseller, note: str = ""):
@@ -1293,13 +1294,19 @@ def register(r: Router) -> None:
         if parsed is None:
             kb = InlineKeyboardBuilder()
             kb.button(text="✖️ Cancel", callback_data=Adm(a="link"))
-            await m.answer("❌ I need two lines: the button text, then a link that starts with https://.\n\n"
-                           + LINK_PROMPT, reply_markup=kb.as_markup(), disable_web_page_preview=True)
+            await m.answer("❌ I could not read a link in that. It must start with https:// (or be a Telegram "
+                           "@username).\n\n" + LINK_PROMPT, reply_markup=kb.as_markup(),
+                           disable_web_page_preview=True)
             return
         await state.clear()
         await repo.update_reseller(reseller.id, link_label=parsed[0], link_url=parsed[1])
         fresh = await repo.get_reseller(reseller.id)
-        await reply(m, link_screen(fresh, "✅ Saved. Your customers see the button from now on."))
+        own_text = len([p for p in re.split(r"\n+|\s*\|\s*", (m.text or "").strip()) if p.strip()]) > 1
+        note = "✅ Saved. Your customers see the button from now on."
+        if not own_text:
+            note += (f"\nI named it <b>{esc(parsed[0])}</b>. To use your own text, tap ✏️ Change the link and send "
+                     "the text and the link on two lines.")
+        await reply(m, link_screen(fresh, note))
 
     @r.message(StateFilter(AdminForm.lookup), F.text)
     @owner_only
