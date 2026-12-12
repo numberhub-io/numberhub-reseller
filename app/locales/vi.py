@@ -44,7 +44,7 @@ T = {
     "st_received": "✅ <b>Đã nhận mã</b>",
     "st_completed": "✅ <b>Hoàn tất</b>",
     "st_canceled": "❌ Đã hủy — {price} đã hoàn về số dư",
-    "st_expired": "⌛ Không có mã — {price} đã hoàn về số dư",
+    "st_expired": "❌ Không có mã — {price} đã hoàn về số dư",
     "st_failed": "❌ Không lấy được số — {price} đã hoàn về số dư",
     "card_code": "🔑 Mã: <code>{code}</code>",
     "code_flash": "📞 Mã đến dưới dạng cuộc gọi từ số này: nhập các chữ số cuối, <code>{last6}</code> (hoặc <code>{last4}</code> nếu ứng dụng yêu cầu 4 số).",
@@ -64,7 +64,7 @@ T = {
     "toast_stale": "Nút này thuộc tin nhắn cũ — đây là menu.",
     "msg_code": "🔑 <b>Mã: <code>{code}</code></b>\n{service} · <code>{phone}</code>",
     "msg_ready": "📱 Số của bạn đã sẵn sàng: <code>{phone}</code>\n{service} · đang chờ SMS…",
-    "msg_refunded": "⌛ Không có mã cho {service}. {price} đã về lại số dư của bạn.\nHãy thử quốc gia khác — bạn chỉ trả tiền khi thành công.",
+    "msg_refunded": "❌ Không có mã cho {service}. {price} đã về lại số dư của bạn.\nHãy thử quốc gia khác — bạn chỉ trả tiền khi thành công.",
     "msg_credited": "💰 <b>Đã cộng {amount} vào số dư của bạn.</b>\nSố dư: <b>{balance}</b>",
     "msg_debited": "💰 Đã trừ {amount} khỏi số dư của bạn. Số dư: <b>{balance}</b>",
     'err_no_credit': '💰 Không đủ số dư: giá là <b>{price}</b>, bạn có <b>{available}</b>.\n\nĐể nạp số dư, gửi ID <code>{id}</code> của bạn cho {support}.',
@@ -173,9 +173,9 @@ T = {
     'btn_email_again': '📧 Hộp thư khác',
     'email_st_waiting': '⏳ Đang chờ email — còn <b>{left}</b>',
     'email_st_received': '✅ <b>Đã nhận email</b>',
-    'email_st_expired': '⌛ Không có email nào đến — {price} đã hoàn về số dư',
+    'email_st_expired': '❌ Không có email nào đến — {price} đã hoàn về số dư',
     'email_card_held': '💵 Đã giữ {price} — chỉ trừ nếu có email đến',
-    'email_msg_refunded': '⌛ Không có email nào từ {site}. {price} đã trở lại số dư của bạn.\nHãy thử loại hộp thư khác — bạn chỉ trả tiền khi thành công.',
+    'email_msg_refunded': '❌ Không có email nào từ {site}. {price} đã trở lại số dư của bạn.\nHãy thử loại hộp thư khác — bạn chỉ trả tiền khi thành công.',
     'email_st_buying': '⏳ Đang chuẩn bị hộp thư của bạn…',
     'email_st_failed': '❌ Không lấy được hộp thư — {price} đã hoàn về số dư',
     'email_card_title': '📧 <b>{site}</b>',
@@ -274,4 +274,10 @@ T = {
     # the terms of use (menu button and /terms); {orders} = the My orders button's label
     "btn_terms": '📜 Điều khoản',
     "terms_text": '📜 <b>Điều khoản sử dụng</b>\n\n<b>1. Số nhận mã xác minh</b>\n• Bạn nhận một số ảo tạm thời để nhận mã xác minh. Đây không phải là tài khoản và không phải số thuộc sở hữu của bạn.\n• Ứng dụng có chấp nhận số hay không, và sau đó có hạn chế hay khóa tài khoản hay không, là do ứng dụng đó quyết định. Không thể đảm bảo đăng ký thành công.\n\n<b>2. Chỉ trả tiền khi mã đến</b>\n• Giá được tạm giữ khi đặt hàng và chỉ bị trừ khi có mã. Không có mã, không mất tiền.\n• Khi mã đã đến, đơn hàng được xem là đã giao. Mã bị ứng dụng từ chối, hoặc tài khoản bị hạn chế sau đó, không được hoàn tiền.\n• Các mã tiếp theo trên cùng số trong thời gian đặt hàng không mất thêm phí.\n\n<b>3. Hủy đơn</b>\n• Đơn còn đang tìm số có thể hủy bất cứ lúc nào.\n• Khi đã có số, nút Hủy mở sau khoảng 2 phút và vẫn mở cho đến khi có mã.\n• Đơn không nhận được mã sẽ tự kết thúc (thường sau 20 phút) và không bị tính tiền.\n\n<b>4. Thuê số</b>\n• Trả tiền khi thuê. Bạn có thể trả lại số thuê và được hoàn toàn bộ tiền trong khoảng 2 đến 20 phút sau khi thuê, nếu chưa có SMS nào. Sau đó, số thuê chạy đến hết hạn và không được hoàn tiền.\n\n<b>5. Mã qua email</b>\n• Một hộp thư nhận một email từ trang bạn đã chọn. Tiền bị trừ khi email đó đến.\n\n<b>6. eSIM và proxy</b>\n• eSIM chỉ cung cấp dữ liệu di động: không có số điện thoại, cuộc gọi hay SMS. Trả tiền khi mua, eSIM đã giao không được hoàn tiền.\n• Gói proxy trả tiền khi mua và có hiệu lực 30 ngày; dữ liệu chưa dùng hết hạn cùng gói. Tên đăng nhập và mật khẩu vẫn nằm trong đơn hàng, ở mục {orders}.\n\n<b>7. Số dư và thanh toán</b>\n• Số dư chỉ dùng để mua hàng tại đây. Số dư không được rút hay hoàn lại, trừ khi pháp luật yêu cầu.\n• Khi thanh toán bằng tiền mã hóa, hãy gửi đúng số tiền qua mạng được hiển thị, trước khi liên kết thanh toán hết hạn. Tiền gửi qua mạng khác hoặc gửi muộn có thể bị mất.\n\n<b>8. Nhận mã và giá</b>\n• Không phải số nào cũng nhận được mã: ứng dụng quyết định. Địa chỉ IP, thiết bị và việc thử lại nhiều lần có thể ảnh hưởng. Nếu không có mã, hãy chờ một chút hoặc thử quốc gia khác.\n• Giá và tồn kho thay đổi liên tục. Bạn luôn thấy giá trước khi mua.\n\n<b>9. Sử dụng hợp lý</b>\n• Nghiêm cấm lạm dụng, gian lận và yêu cầu tự động hàng loạt. Việc mua có thể bị tạm dừng đối với một tài khoản hoặc dịch vụ để ngăn lạm dụng.\n• Hãy sử dụng dịch vụ hợp pháp và tuân thủ quy định của các ứng dụng bạn đăng ký. Chúng tôi không chịu trách nhiệm về tài khoản bị ứng dụng đình chỉ hoặc khóa.\n\n<b>10. Hỗ trợ</b>\n• Liên hệ hỗ trợ kèm mã đơn hàng và mô tả ngắn về vấn đề. Không bao giờ chia sẻ mật khẩu của bạn với bất kỳ ai.',
+    # order dates and the result marks (the legend under My orders; {zone} = the shop's time zone)
+    "orders_legend": "✅ đã nhận mã · ❌ không có mã, không bị trừ tiền\n🕒 Giờ: {zone}",
+    "card_bought": "🕒 Đặt lúc: {when}",
+    # posts to the shop owner's channel (app/channel.py)
+    "ch_deposit": "💰 <b>Đã nạp tiền</b>",
+    "ch_button": "🛒 Đặt trong bot",
 }

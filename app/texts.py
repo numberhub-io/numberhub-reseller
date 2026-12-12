@@ -9,7 +9,7 @@ from decimal import Decimal
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app import currency
+from app import clock, currency
 from app.bots.callbacks import Cty, Em, Nav, Ord, OrdNow, Svc
 from app.i18n import t
 from app.models import Member, Order
@@ -100,6 +100,10 @@ def order_card(member: Member, order: Order) -> tuple[str, InlineKeyboardMarkup]
             lines.append(t(lang, "card_number", phone=esc(phone_fmt(order.phone))))
         if getattr(order, "carrier", None):
             lines.append(t(lang, "carrier_line", carrier=esc(carrier_name(order.carrier))))
+    if getattr(order, "created_at", None):
+        # When it was ordered, in the shop's time: without it an old card and a new
+        # one read the same (a shop owner's report, 2026-12-12).
+        lines.append(t(lang, "card_bought", when=clock.full(order.created_at)))
     lines.append("")
     st = order.status
     if st not in ("buying", "pending", "waiting", "completed", "canceled", "expired", "failed"):

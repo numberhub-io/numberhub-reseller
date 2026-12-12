@@ -44,7 +44,7 @@ T = {
     "st_received": "✅ <b>Código recibido</b>",
     "st_completed": "✅ <b>Listo</b>",
     "st_canceled": "❌ Cancelado — {price} devuelto a tu saldo",
-    "st_expired": "⌛ No llegó ningún código — {price} devuelto a tu saldo",
+    "st_expired": "❌ No llegó ningún código — {price} devuelto a tu saldo",
     "st_failed": "❌ No se pudo obtener un número — {price} devuelto a tu saldo",
     "card_code": "🔑 Código: <code>{code}</code>",
     "code_flash": "📞 El código llegó como una llamada desde este número: escribe sus últimos dígitos, <code>{last6}</code> (o <code>{last4}</code> si la app pide 4).",
@@ -64,7 +64,7 @@ T = {
     "toast_stale": "Este botón es de un mensaje antiguo — aquí tienes el menú.",
     "msg_code": "🔑 <b>Código: <code>{code}</code></b>\n{service} · <code>{phone}</code>",
     "msg_ready": "📱 Tu número está listo: <code>{phone}</code>\n{service} · esperando el SMS…",
-    "msg_refunded": "⌛ No llegó ningún código para {service}. {price} ha vuelto a tu saldo.\nPrueba otro país — solo pagas cuando funciona.",
+    "msg_refunded": "❌ No llegó ningún código para {service}. {price} ha vuelto a tu saldo.\nPrueba otro país — solo pagas cuando funciona.",
     "msg_credited": "💰 <b>Se añadieron {amount} a tu saldo.</b>\nSaldo: <b>{balance}</b>",
     "msg_debited": "💰 Se retiraron {amount} de tu saldo. Saldo: <b>{balance}</b>",
     'err_no_credit': '💰 Saldo insuficiente: el precio es <b>{price}</b> y tienes <b>{available}</b>.\n\nPara añadir saldo, envía tu ID <code>{id}</code> a {support}.',
@@ -173,9 +173,9 @@ T = {
     'btn_email_again': '📧 Otro buzón',
     'email_st_waiting': '⏳ Esperando el correo — quedan <b>{left}</b>',
     'email_st_received': '✅ <b>Correo recibido</b>',
-    'email_st_expired': '⌛ No llegó ningún correo — {price} devuelto a tu saldo',
+    'email_st_expired': '❌ No llegó ningún correo — {price} devuelto a tu saldo',
     'email_card_held': '💵 {price} reservado — se cobra solo si llega un correo',
-    'email_msg_refunded': '⌛ No llegó ningún correo de {site}. {price} volvió a tu saldo.\nPrueba otro tipo de buzón — solo pagas cuando funciona.',
+    'email_msg_refunded': '❌ No llegó ningún correo de {site}. {price} volvió a tu saldo.\nPrueba otro tipo de buzón — solo pagas cuando funciona.',
     'email_st_buying': '⏳ Preparando tu buzón…',
     'email_st_failed': '❌ No se pudo obtener un buzón — {price} devuelto a tu saldo',
     'email_card_title': '📧 <b>{site}</b>',
@@ -274,4 +274,10 @@ T = {
     # the terms of use (menu button and /terms); {orders} = the My orders button's label
     "btn_terms": '📜 Condiciones',
     "terms_text": '📜 <b>Condiciones de uso</b>\n\n<b>1. Números para códigos de verificación</b>\n• Recibes un número virtual temporal para recibir un código de verificación. No es una cuenta ni un número de tu propiedad.\n• Si una app acepta el número, y si después restringe o bloquea la cuenta, lo decide esa app. No se puede garantizar un registro.\n\n<b>2. Solo pagas cuando llega el código</b>\n• El precio se reserva al pedir y se cobra solo cuando llega un código. Sin código, no hay cargo.\n• Cuando llega un código, el pedido está entregado. No se reembolsa un código que la app rechace ni una cuenta que restrinja después.\n• Más códigos en el mismo número durante el pedido no cuestan nada extra.\n\n<b>3. Cancelación</b>\n• Un pedido que aún busca número se puede cancelar en cualquier momento.\n• Cuando ya tienes número, Cancelar se activa unos 2 minutos después y sigue disponible hasta que llega un código.\n• Un pedido sin código termina solo (normalmente a los 20 minutos) y no se cobra.\n\n<b>4. Números de alquiler</b>\n• Se pagan al alquilar. Puedes devolver un alquiler con reembolso completo entre 2 y 20 minutos después de alquilarlo, si no ha llegado ningún SMS. Después, sigue hasta el final y no se reembolsa.\n\n<b>5. Códigos por email</b>\n• Un buzón recibe un email del sitio que elegiste. Se cobra cuando llega ese email.\n\n<b>6. eSIM y proxies</b>\n• Una eSIM ofrece solo datos móviles: sin número de teléfono, llamadas ni SMS. Se paga al comprarla y una eSIM entregada no se reembolsa.\n• Un paquete de proxy se paga al comprarlo y vale 30 días; los datos no usados caducan con él. Su usuario y contraseña quedan en el pedido, en {orders}.\n\n<b>7. Saldo y pagos</b>\n• Tu saldo solo se puede gastar en compras aquí. No se retira ni se reembolsa, salvo cuando la ley lo exija.\n• En pagos con cripto, envía el importe exacto por la red indicada antes de que caduque el enlace de pago. El dinero enviado por otra red o tarde puede perderse.\n\n<b>8. Entrega y precios</b>\n• No todos los números reciben código: lo decide la app. Tu dirección IP, tu dispositivo y los intentos repetidos pueden influir. Si no llega el código, espera un poco o prueba otro país.\n• Los precios y el stock cambian constantemente. Siempre ves el precio antes de comprar.\n\n<b>9. Uso justo</b>\n• No se permiten abusos, fraudes ni solicitudes masivas automatizadas. Las compras pueden pausarse para una cuenta o un servicio para frenar abusos.\n• Usa el servicio de forma legal y respeta las reglas de las apps en las que te registras. No somos responsables de cuentas que una app suspenda o bloquee.\n\n<b>10. Soporte</b>\n• Contacta con soporte indicando tu pedido y una breve descripción del problema. Nunca compartas tus contraseñas con nadie.',
+    # order dates and the result marks (the legend under My orders; {zone} = the shop's time zone)
+    "orders_legend": "✅ código recibido · ❌ sin código, no se cobró\n🕒 Hora: {zone}",
+    "card_bought": "🕒 Pedido: {when}",
+    # posts to the shop owner's channel (app/channel.py)
+    "ch_deposit": "💰 <b>Recarga añadida</b>",
+    "ch_button": "🛒 Pedir en el bot",
 }

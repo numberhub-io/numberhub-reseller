@@ -44,7 +44,7 @@ T = {
     "st_received": "✅ <b>Kode diterima</b>",
     "st_completed": "✅ <b>Selesai</b>",
     "st_canceled": "❌ Dibatalkan — {price} dikembalikan ke saldo",
-    "st_expired": "⌛ Kode tidak masuk — {price} dikembalikan ke saldo",
+    "st_expired": "❌ Kode tidak masuk — {price} dikembalikan ke saldo",
     "st_failed": "❌ Gagal mendapat nomor — {price} dikembalikan ke saldo",
     "card_code": "🔑 Kode: <code>{code}</code>",
     "code_flash": "📞 Kode datang sebagai panggilan dari nomor ini: masukkan digit terakhirnya, <code>{last6}</code> (atau <code>{last4}</code> jika aplikasi meminta 4).",
@@ -64,7 +64,7 @@ T = {
     "toast_stale": "Tombol ini dari pesan lama — ini menunya.",
     "msg_code": "🔑 <b>Kode: <code>{code}</code></b>\n{service} · <code>{phone}</code>",
     "msg_ready": "📱 Nomor Anda siap: <code>{phone}</code>\n{service} · menunggu SMS…",
-    "msg_refunded": "⌛ Kode untuk {service} tidak masuk. {price} kembali ke saldo Anda.\nCoba negara lain — Anda hanya membayar jika berhasil.",
+    "msg_refunded": "❌ Kode untuk {service} tidak masuk. {price} kembali ke saldo Anda.\nCoba negara lain — Anda hanya membayar jika berhasil.",
     "msg_credited": "💰 <b>{amount} ditambahkan ke saldo Anda.</b>\nSaldo: <b>{balance}</b>",
     "msg_debited": "💰 {amount} dikurangi dari saldo Anda. Saldo: <b>{balance}</b>",
     'err_no_credit': '💰 Saldo tidak cukup: harganya <b>{price}</b>, saldo Anda <b>{available}</b>.\n\nUntuk menambah saldo, kirim ID Anda <code>{id}</code> ke {support}.',
@@ -173,9 +173,9 @@ T = {
     'btn_email_again': '📧 Kotak surat lain',
     'email_st_waiting': '⏳ Menunggu email — sisa <b>{left}</b>',
     'email_st_received': '✅ <b>Email diterima</b>',
-    'email_st_expired': '⌛ Email tidak masuk — {price} dikembalikan ke saldo',
+    'email_st_expired': '❌ Email tidak masuk — {price} dikembalikan ke saldo',
     'email_card_held': '💵 {price} ditahan — dipotong hanya jika email masuk',
-    'email_msg_refunded': '⌛ Email dari {site} tidak masuk. {price} kembali ke saldo Anda.\nCoba jenis kotak surat lain — Anda hanya membayar jika berhasil.',
+    'email_msg_refunded': '❌ Email dari {site} tidak masuk. {price} kembali ke saldo Anda.\nCoba jenis kotak surat lain — Anda hanya membayar jika berhasil.',
     'email_st_buying': '⏳ Menyiapkan kotak surat Anda…',
     'email_st_failed': '❌ Gagal mendapatkan kotak surat — {price} dikembalikan ke saldo',
     'email_card_title': '📧 <b>{site}</b>',
@@ -274,4 +274,10 @@ T = {
     # the terms of use (menu button and /terms); {orders} = the My orders button's label
     "btn_terms": '📜 Syarat',
     "terms_text": '📜 <b>Syarat penggunaan</b>\n\n<b>1. Nomor untuk kode verifikasi</b>\n• Anda mendapat nomor virtual sementara untuk menerima kode verifikasi. Ini bukan akun dan bukan nomor milik Anda.\n• Apakah aplikasi menerima nomor itu, dan apakah nanti membatasi atau memblokir akun, diputuskan oleh aplikasi tersebut. Pendaftaran tidak dapat dijamin berhasil.\n\n<b>2. Bayar hanya jika kode masuk</b>\n• Harga ditahan saat memesan dan hanya ditagih ketika kode masuk. Tidak ada kode, tidak ada biaya.\n• Setelah kode masuk, pesanan dianggap terkirim. Kode yang ditolak aplikasi, atau akun yang dibatasi kemudian, tidak dikembalikan dananya.\n• Kode tambahan di nomor yang sama selama pesanan tidak dikenai biaya tambahan.\n\n<b>3. Pembatalan</b>\n• Pesanan yang masih mencari nomor dapat dibatalkan kapan saja.\n• Setelah Anda mendapat nomor, tombol Batal terbuka sekitar 2 menit kemudian dan tetap terbuka sampai kode masuk.\n• Pesanan tanpa kode berakhir dengan sendirinya (biasanya setelah 20 menit) dan tidak ditagih.\n\n<b>4. Nomor sewa</b>\n• Dibayar saat menyewa. Sewa dapat dikembalikan dengan pengembalian dana penuh 2 sampai 20 menit setelah menyewa, jika belum ada SMS masuk. Setelah itu sewa berjalan sampai selesai dan tidak dikembalikan dananya.\n\n<b>5. Kode email</b>\n• Satu kotak surat menerima satu email dari situs yang Anda pilih. Biaya ditagih saat email itu masuk.\n\n<b>6. eSIM dan proxy</b>\n• eSIM hanya memberi data seluler: tanpa nomor telepon, panggilan, atau SMS. Dibayar saat dibeli, dan eSIM yang sudah dikirim tidak dikembalikan dananya.\n• Paket proxy dibayar saat dibeli dan berlaku 30 hari; data yang tidak terpakai hangus bersamanya. Login dan kata sandinya tetap ada di pesanan, di {orders}.\n\n<b>7. Saldo dan pembayaran</b>\n• Saldo Anda hanya dapat dipakai untuk pembelian di sini. Saldo tidak dapat ditarik atau dikembalikan, kecuali jika diwajibkan oleh hukum.\n• Untuk pembayaran kripto, kirim jumlah yang tepat melalui jaringan yang ditunjukkan, sebelum tautan pembayaran kedaluwarsa. Dana yang dikirim lewat jaringan lain atau terlambat bisa hilang.\n\n<b>8. Pengiriman kode dan harga</b>\n• Tidak setiap nomor menerima kode: aplikasi yang memutuskan. Alamat IP, perangkat, dan percobaan berulang dapat berpengaruh. Jika kode tidak masuk, tunggu sebentar atau coba negara lain.\n• Harga dan stok selalu berubah. Anda selalu melihat harga sebelum membeli.\n\n<b>9. Penggunaan wajar</b>\n• Penyalahgunaan, penipuan, dan permintaan massal otomatis dilarang. Pembelian dapat dijeda untuk akun atau layanan tertentu untuk menghentikan penyalahgunaan.\n• Gunakan layanan secara sah dan ikuti aturan aplikasi tempat Anda mendaftar. Kami tidak bertanggung jawab atas akun yang ditangguhkan atau diblokir oleh aplikasi.\n\n<b>10. Dukungan</b>\n• Hubungi dukungan dengan menyebutkan pesanan Anda dan penjelasan singkat masalahnya. Jangan pernah membagikan kata sandi Anda kepada siapa pun.',
+    # order dates and the result marks (the legend under My orders; {zone} = the shop's time zone)
+    "orders_legend": "✅ kode diterima · ❌ tanpa kode, saldo tidak dipotong\n🕒 Waktu: {zone}",
+    "card_bought": "🕒 Dipesan: {when}",
+    # posts to the shop owner's channel (app/channel.py)
+    "ch_deposit": "💰 <b>Deposit masuk</b>",
+    "ch_button": "🛒 Pesan di bot",
 }

@@ -6848,6 +6848,314 @@ async def test_quiet_shutdown():
         entry.log.setLevel(level)
 
 
+async def test_order_dates_and_owner_tools():
+    """A shop owner's report (2026-12-12). An order that had expired days ago carried an
+    hourglass and no date, so its customer read it as still waiting with the money still
+    held ("my balance did not come back"); the owner had no way to look at one
+    customer's purchases to answer; and wanted codes and top-ups posted to the shop's
+    channel."""
+    print("order dates and result marks, the owner's customer lookup, the time zone, the channel")
+    import datetime as _dt
+    from types import SimpleNamespace
+    from aiogram.methods import SendMessage
+    from sqlalchemy import update
+    from app import channel, clock, currency
+    from app.db import session_factory
+    from app.models import Member, MemberTx
+    from app.bots.reseller import _order_label, build_router, order_mark, orders_screen
+    from app.texts import order_card
+    api = FakeNumberHub()
+    r = await make_reseller(api, bot_id=8412)
+    m = await member(r, ALICE + 412, "5")
+    now = _dt.datetime.now(_dt.timezone.utc)
+
+    async def mk(status, settled, age, **extra):
+        o = await repo.create_order(reseller_id=r.id, member_id=m.id, kind=extra.pop("kind", "sms"),
+                                    service="wa", service_name="WhatsApp", country="6", country_name="Indonesia",
+                                    country_iso="ID", member_price=D("0.30"))
+        async with session_factory() as s:
+            await s.execute(update(Order).where(Order.id == o.id)
+                            .values(status=status, settled=settled, created_at=now - age, **extra))
+            await s.commit()
+        return await repo.get_order(o.id)
+
+    expired = await mk("expired", Order.RELEASED, _dt.timedelta(days=10), phone="6285804264965")
+    cancelled = await mk("canceled", Order.RELEASED, _dt.timedelta(days=2), phone="6283838772042")
+    failed = await mk("failed", Order.RELEASED, _dt.timedelta(days=1), fail_reason="sold_out")
+    done = await mk("completed", Order.CHARGED, _dt.timedelta(hours=5), phone="6285133414192", codes='["123456"]')
+    late_code = await mk("canceled", Order.CHARGED, _dt.timedelta(hours=4), phone="6285876096336", codes='["777"]')
+    running = await mk("waiting", Order.UNSETTLED, _dt.timedelta(minutes=3), phone="6283176108113",
+                       expires_at=now + _dt.timedelta(minutes=17))
+    queued = await mk("pending", Order.UNSETTLED, _dt.timedelta(minutes=1))
+
+    # ── the marks: a result only, never an hourglass
+    check("an order that ended with no code is ❌, whether it expired, was cancelled or was never bought",
+          [order_mark(o) for o in (expired, cancelled, failed)] == ["❌", "❌", "❌"])
+    check("a delivered order is ✅, also one cancelled after its code came (it was charged)",
+          [order_mark(o) for o in (done, late_code)] == ["✅", "✅"])
+    check("an order still running carries no mark at all", [order_mark(o) for o in (running, queued)] == ["", ""])
+    labels = {o.id: _order_label(o, "en") for o in (expired, cancelled, failed, done, late_code, running, queued)}
+    check("no row of My orders carries an hourglass any more",
+          not any("⏳" in x or "⌛" in x for x in labels.values()), str(list(labels.values())[:2]))
+    check("a row says when it was ordered, right after its mark",
+          labels[expired.id].startswith("❌ " + clock.short(expired.created_at) + " · WhatsApp")
+          and "+6285804264965" in labels[expired.id], labels[expired.id])
+    check("a running order's row starts with its time", labels[running.id].startswith(clock.short(running.created_at)),
+          labels[running.id])
+    text, kb = await orders_screen(m, "en")
+    rows = [b.text for row in kb.inline_keyboard for b in row]
+    check("My orders explains the two marks and names the time zone",
+          "no code, not charged" in text and "code received" in text and "UTC" in text, text)
+    check("…and no button on it has an hourglass", not any("⏳" in x or "⌛" in x for x in rows))
+    card, _kb = order_card(m, expired)
+    check("the card of an expired order says when it was ordered and that the price came back, with ❌",
+          "Ordered: " + clock.full(expired.created_at) in card and "❌ No code arrived" in card
+          and "returned to your balance" in card and "⌛" not in card, card)
+    check("every language: no hourglass on 'no code arrived', a legend with the zone, an ordered-at line",
+          all("⌛" not in _table(lang).get(k, "") for lang in LANGS
+              for k in ("st_expired", "msg_refunded", "email_st_expired", "email_msg_refunded"))
+          and all("{zone}" in _table(lang)["orders_legend"] and "{when}" in _table(lang)["card_bought"]
+                  and _table(lang).get("ch_deposit") and _table(lang).get("ch_button") for lang in LANGS))
+
+    # ── the shop's clock
+    at = _dt.datetime(now.year, 12, 12, 14, 5, tzinfo=_dt.timezone.utc)
+    tick = clock.set_for(SimpleNamespace(tz_min=420, price_currency=None))
+    try:
+        check("a shop at UTC+7 reads 14:05 UTC as 21:05, and says which zone",
+              clock.short(at) == "12/12 21:05" and clock.full(at) == f"12/12/{now.year} 21:05 UTC+7", clock.full(at))
+        check("a date from another year carries the year",
+              clock.short(at.replace(year=now.year - 1)) == f"12/12/{(now.year - 1) % 100:02d} 21:05")
+    finally:
+        clock.reset(tick)
+    check("no zone set: a shop that shows rupiah reads Jakarta time, any other shop UTC; an own zone wins",
+          clock.offset_of(SimpleNamespace(tz_min=None, price_currency="both")) == 420
+          and clock.offset_of(SimpleNamespace(tz_min=None, price_currency=None)) == 0
+          and clock.offset_of(SimpleNamespace(tz_min=-300, price_currency="idr")) == -300)
+    check("a typed zone: +7, -5, 5:30, UTC+7, WIB are read; nonsense and out-of-range are refused",
+          [clock.parse_offset(x) for x in ("+7", "-5", "5:30", "UTC+7", "wib", "+14", "0")] == [420, -300, 330, 420, 420, 840, 0]
+          and [clock.parse_offset(x) for x in ("+15", "banana", "", "7:75", "-13")] == [None] * 5)
+    rupiah = currency._current.set((currency.BOTH, D("16000")))
+    tick = clock.set_for(SimpleNamespace(tz_min=None, price_currency="both"))
+    try:
+        check("in a rupiah shop the zone is named the way its customers know it", clock.label() == "WIB", clock.label())
+    finally:
+        clock.reset(tick)
+        currency._current.reset(rupiah)
+
+    # ── the owner looks one customer up
+    async with session_factory() as s:
+        s.add(MemberTx(reseller_id=r.id, member_id=m.id, kind="charge", amount=D("-0.30"), order_id=done.id))
+        s.add(MemberTx(reseller_id=r.id, member_id=m.id, kind="charge", amount=D("-0.30"), order_id=late_code.id))
+        await s.execute(update(Member).where(Member.id == m.id).values(balance=D("4.40"), held=D("0.60")))
+        await s.commit()
+    session = FakeSession(bot_id=8412)
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+    await dp.feed_update(bot, msg(OWNER, "/admin"))
+    check("the admin panel has the time zone and the channel", button(session, "Time zone") and button(session, "Channel"))
+    await dp.feed_update(bot, tap(OWNER, Adm(a="members").pack()))
+    look = button(session, "Look up a customer")
+    check("Customers offers to look one customer up", look is not None)
+    await dp.feed_update(bot, tap(OWNER, look))
+    await dp.feed_update(bot, msg(OWNER, str(ALICE + 412)))
+    card = session.last_text()
+    check("the customer's card: balance, what is reserved and what can be spent",
+          "$4.40" in card and "Reserved by orders running now: <b>$0.60</b>" in card and "$3.80" in card, card[:200])
+    check("…money in and out, by kind", "Added by you: <b>$5.00</b> (1)" in card
+          and "Charged for delivered orders: <b>$0.60</b> (2)" in card and "Top-ups: <b>$0.00</b> (0)" in card, card)
+    check("…every order by how it ended, and that the ones with no code were not charged",
+          "<b>Orders</b>: 7" in card and "✅ 2 delivered and charged" in card
+          and "❌ 3 ended with nothing delivered, <b>not charged</b> (cancelled 1, no code 1, not bought 1)" in card
+          and "▫️ 2 running now" in card, card)
+    check("…and that the rows add up to the balance", "add up exactly to this balance" in card)
+    await dp.feed_update(bot, tap(OWNER, button(session, "Orders")))
+    listed = session.last_text()
+    check("the customer's orders, each with its date, number and what happened to the money",
+          f"#{expired.id} · no code arrived — not charged, reserve returned" in listed
+          and f"#{done.id} · delivered — <b>charged</b>" in listed
+          and f"#{running.id} · running now — price reserved, not charged yet" in listed
+          and f"#{failed.id} · not bought (sold_out) — not charged" in listed
+          and clock.short(expired.created_at) in listed and "+6285804264965" in listed and "⌛" not in listed, listed)
+    await dp.feed_update(bot, tap(OWNER, Adm(a="cust_w", arg=f"{m.id}|0").pack()))
+    wallet = session.last_text()
+    check("the wallet history: every row with its date, kind and order",
+          "added by you <b>+$5.00</b>" in wallet and f"order charged <b>−$0.30</b> · order #{done.id}" in wallet, wallet)
+    other = await make_reseller(FakeNumberHub(), bot_id=8413)
+    stranger = await member(other, BOB + 412, "1")
+    n = len(session.texts())
+    await dp.feed_update(bot, tap(OWNER, Adm(a="cust", arg=str(stranger.id)).pack()))
+    check("another shop's customer cannot be opened", len(session.texts()) == n and "not in this shop" in session.alerts()[-1])
+    await dp.feed_update(bot, tap(ALICE + 412, Adm(a="cust", arg=str(m.id)).pack()))
+    check("a customer cannot open the lookup", len(session.texts()) == n)
+    await dp.feed_update(bot, tap(OWNER, look))
+    await dp.feed_update(bot, msg(OWNER, "999000111"))
+    check("an unknown ID is refused, and can be tried again", "No customer with that ID" in session.last_text())
+
+    # ── the owner sets the time zone
+    await dp.feed_update(bot, tap(OWNER, Adm(a="tz").pack()))
+    check("the time zone screen says which zone is in use and that it is the default", "<b>UTC</b>" in session.last_text()
+          and "default" in session.last_text() and button(session, "WIB") is not None, session.last_text()[:160])
+    await dp.feed_update(bot, tap(OWNER, button(session, "WIB")))
+    check("one tap sets Jakarta time", (await repo.get_reseller(r.id)).tz_min == 420 and "UTC+7" in session.last_text())
+    await dp.feed_update(bot, tap(OWNER, button(session, "Other")))
+    await dp.feed_update(bot, msg(OWNER, "banana"))
+    check("a typed zone that is no zone is refused and nothing changes",
+          (await repo.get_reseller(r.id)).tz_min == 420 and "UTC offset" in session.last_text())
+    await dp.feed_update(bot, msg(OWNER, "+5:30"))
+    check("a typed offset is taken", (await repo.get_reseller(r.id)).tz_min == 330 and "UTC+5:30" in session.last_text())
+    await dp.feed_update(bot, msg(ALICE + 412, "/orders"))
+    shown, _markup = session.last_to(ALICE + 412)
+    check("the customer's list now names that zone", "UTC+5:30" in shown, shown)
+
+    # ── the owner's channel
+    chan_id = -1005551234567
+    session.chats = {chan_id: SimpleNamespace(id=chan_id, type="channel", title="Shop news", username=None),
+                     "@some_group": SimpleNamespace(id=-42, type="supergroup", title="A group", username="some_group")}
+
+    def forwarded(chat_id):
+        return Update.model_validate({"update_id": next(_uid), "message": {
+            "message_id": next(_uid), "date": 0, "chat": {"id": OWNER, "type": "private"}, "from": _user(OWNER),
+            "text": "a post", "forward_origin": {"type": "channel", "date": 0, "message_id": 5,
+                                                 "chat": {"id": chat_id, "type": "channel", "title": "Shop news"}}}})
+
+    def to_channel():
+        return [x for x in session.requests if isinstance(x, SendMessage) and x.chat_id == chan_id]
+
+    async def drained():
+        """Every background task that may queue a post has run, and the queue is empty."""
+        for _ in range(100):
+            waiting = [x for x in list(selling._background) if not x.done()]
+            if waiting:
+                await asyncio.gather(*waiting, return_exceptions=True)
+            await asyncio.sleep(0.01)
+            if (not channel._workers.get(r.id) and not channel._waiting.get(r.id)
+                    and not [x for x in selling._background if not x.done()]):
+                return
+
+    channel.GAP_SEC = 0.0
+    await dp.feed_update(bot, tap(OWNER, Adm(a="chan").pack()))
+    check("not connected: the screen says what is posted, that customers are masked, and how to connect",
+          "masked" in session.last_text() and "+62831•••••113" in session.last_text()
+          and button(session, "Connect a channel") is not None, session.last_text()[:200])
+    await dp.feed_update(bot, tap(OWNER, button(session, "Connect a channel")))
+    await dp.feed_update(bot, forwarded(chan_id))
+    check("a channel where the bot is not an administrator is refused, and nothing is stored",
+          "not an administrator" in session.last_text() and (await repo.get_reseller(r.id)).channel_id is None,
+          session.last_text()[:120])
+    await dp.feed_update(bot, msg(OWNER, "@some_group"))
+    check("a group is refused: posts go to a channel only", "not a channel" in session.last_text()
+          and (await repo.get_reseller(r.id)).channel_id is None)
+    session.chat_rights[chan_id] = SimpleNamespace(status="administrator", can_post_messages=False)
+    await dp.feed_update(bot, forwarded(chan_id))
+    check("an administrator without the right to post is refused too", (await repo.get_reseller(r.id)).channel_id is None)
+    session.chat_rights[chan_id] = SimpleNamespace(status="administrator", can_post_messages=True)
+    await dp.feed_update(bot, forwarded(chan_id))
+    fresh = await repo.get_reseller(r.id)
+    check("forwarding a post from a channel the bot may post in connects it, and a test post goes there",
+          fresh.channel_id == chan_id and fresh.channel_title == "Shop news" and len(to_channel()) == 1
+          and "Connected to <b>Shop news</b>" in session.last_text(), session.last_text()[:120])
+    check("the screen now shows the channel and both switches on",
+          "Codes received: <b>on</b>" in session.last_text() and "Top-ups added: <b>on</b>" in session.last_text())
+    check("the phone mask keeps the start and the end only; the ID mask too",
+          channel.mask_phone("6283176108113") == "+62831•••••113" and channel.mask_phone("+15551234567") == "+15551•••567"
+          and channel.mask_id(6283176108) == "6283•••08" and "1234567" not in channel.mask_id(1234567), channel.mask_id(6283176108))
+
+    # a real purchase, a real code: the charge posts it
+    buyer = await member(r, ALICE + 413, "5")
+    o = await selling.buy(r, buyer, "wa", "187", D("0.39"))
+    api.set_status(o.nh_id, "received", "246810")
+    await selling.sync_reseller(await repo.get_reseller(r.id))
+    await drained()
+    posts = to_channel()
+    sold = await repo.get_order(o.id)
+    digits = sold.phone.lstrip("+")
+    check("a code a customer received is posted to the channel once", len(posts) == 2 and "Code received" in posts[-1].text,
+          posts[-1].text if posts else "")
+    check("…with the number masked, never whole, and no code in it",
+          channel.mask_phone(digits) in posts[-1].text and digits not in posts[-1].text and "246810" not in posts[-1].text,
+          posts[-1].text)
+    check("…its price, its time in the shop's zone, and a button to the shop's bot",
+          "$0.39" in posts[-1].text and "UTC+5:30" in posts[-1].text
+          and posts[-1].reply_markup.inline_keyboard[0][0].url == "https://t.me/my_shop_bot")
+    check("…and nothing that names the customer", str(buyer.telegram_id) not in posts[-1].text
+          and (buyer.username or "x") not in posts[-1].text)
+    await selling.sync_reseller(await repo.get_reseller(r.id))
+    await selling.settle_sweep()
+    await drained()
+    check("a second pass posts nothing again", len(to_channel()) == 2)
+    check("an order with no code posts nothing; a rental, an eSIM or a data package neither",
+          not await channel.post_sale(SimpleNamespace(kind="rent", reseller_id=r.id))
+          and not await channel.post_sale(SimpleNamespace(kind="proxy", reseller_id=r.id)))
+
+    # a top-up
+    check("a top-up is posted with a masked ID and no name",
+          await channel.post_deposit(r.id, buyer.id, D("3")) is True)
+    await drained()
+    dep = to_channel()[-1].text
+    check("…the amount and the time, never the customer's ID or name",
+          "Top-up added" in dep and "$3.00" in dep and channel.mask_id(buyer.telegram_id) in dep
+          and str(buyer.telegram_id) not in dep and (buyer.username or "x") not in dep, dep)
+    check("a top-up of nothing posts nothing", not await channel.post_deposit(r.id, buyer.id, D("0")))
+
+    # the switches
+    await dp.feed_update(bot, tap(OWNER, Adm(a="chan_codes", arg="off").pack()))
+    n = len(to_channel())
+    check("codes switched off: none is posted, top-ups still are",
+          not await channel.post_sale(sold) and await channel.post_deposit(r.id, buyer.id, D("1")))
+    await drained()
+    check("…exactly that one post went out", len(to_channel()) == n + 1)
+    await dp.feed_update(bot, tap(OWNER, Adm(a="chan_codes", arg="on").pack()))
+
+    # the bot loses its right to post
+    session.closed_chats.add(chan_id)
+    n_owner = len([x for x in session.requests if isinstance(x, SendMessage) and x.chat_id == OWNER])
+    await channel.post_sale(sold)
+    await channel.post_sale(sold)
+    await drained()
+    fresh = await repo.get_reseller(r.id)
+    told = [x.text for x in session.requests if isinstance(x, SendMessage) and x.chat_id == OWNER][n_owner:]
+    check("the bot can no longer post: posting stops and the owner is told once, with what to do",
+          fresh.channel_err == channel.CANNOT_POST and len(told) == 1 and "can no longer post" in told[0]
+          and "Try again" in told[0], str(told))
+    check("…and nothing more is queued while it is broken", not await channel.post_sale(sold)
+          and not await channel.post_deposit(r.id, buyer.id, D("2")))
+    await dp.feed_update(bot, msg(OWNER, "/admin"))
+    check("the admin panel marks the channel as needing attention", button(session, "Channel ⚠️") is not None)
+    await dp.feed_update(bot, tap(OWNER, Adm(a="chan_test").pack()))
+    check("Try again while it is still closed says so", "did not go out" in session.last_text()
+          and (await repo.get_reseller(r.id)).channel_err == channel.CANNOT_POST)
+    session.closed_chats.clear()
+    await dp.feed_update(bot, tap(OWNER, Adm(a="chan_test").pack()))
+    check("Try again once the right is back: posting works again",
+          (await repo.get_reseller(r.id)).channel_err is None and "test post is in your channel" in session.last_text()
+          and await channel.post_sale(sold))
+    await drained()
+
+    # a customer's own message never waits for the channel
+    session.fail_send = 0
+    channel.GAP_SEC = 30.0
+    for _ in range(channel.MAX_WAITING + 15):
+        await channel.post_deposit(r.id, buyer.id, D("1"))
+    check("a burst never grows past the limit: the oldest posts are dropped",
+          len(channel._waiting.get(r.id, ())) <= channel.MAX_WAITING)
+    worker = channel._workers.get(r.id)
+    if worker:
+        worker.cancel()
+    channel._waiting.pop(r.id, None)
+    channel._workers.pop(r.id, None)
+    channel.GAP_SEC = 0.0
+
+    await dp.feed_update(bot, tap(OWNER, Adm(a="chan_off").pack()))
+    fresh = await repo.get_reseller(r.id)
+    check("Disconnect forgets the channel, and nothing is posted any more",
+          fresh.channel_id is None and fresh.channel_title is None and not await channel.post_sale(sold)
+          and "disconnected" in session.last_text())
+    channel.GAP_SEC = 3.0
+    runtime._bots.pop(r.id, None)
+
+
 async def main():
     await init_db()
     test_prices()
@@ -6862,7 +7170,8 @@ async def main():
                test_back_to_the_purchase,
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
                test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
-               test_why_after_cancel, test_get_number_now, test_orders_history, test_terms, test_quiet_shutdown):
+               test_why_after_cancel, test_get_number_now, test_orders_history, test_terms, test_quiet_shutdown,
+               test_order_dates_and_owner_tools):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

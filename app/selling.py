@@ -1956,6 +1956,8 @@ async def settle_order(order: Order | None, cancelling: bool = False) -> bool:
                  order.member_price)
         if charge:
             _later(note_first_sale(order))
+            from app import channel
+            _later(channel.post_sale(order))      # the owner's channel, when they connected one
     return done
 
 

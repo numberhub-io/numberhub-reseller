@@ -44,7 +44,7 @@ T = {
     "st_received": "✅ <b>已收到验证码</b>",
     "st_completed": "✅ <b>已完成</b>",
     "st_canceled": "❌ 已取消——{price} 已退回余额",
-    "st_expired": "⌛ 未收到验证码——{price} 已退回余额",
+    "st_expired": "❌ 未收到验证码——{price} 已退回余额",
     "st_failed": "❌ 未能获取号码——{price} 已退回余额",
     "card_code": "🔑 验证码：<code>{code}</code>",
     "code_flash": "📞 验证码以来电方式送达：请输入这个号码的最后几位 <code>{last6}</code>（如果应用要求 4 位，输入 <code>{last4}</code>）。",
@@ -64,7 +64,7 @@ T = {
     "toast_stale": "这是旧消息里的按钮——这是菜单。",
     "msg_code": "🔑 <b>验证码：<code>{code}</code></b>\n{service} · <code>{phone}</code>",
     "msg_ready": "📱 您的号码已就绪：<code>{phone}</code>\n{service} · 等待短信…",
-    "msg_refunded": "⌛ {service} 未收到验证码。{price} 已退回您的余额。\n换个国家试试——成功才付款。",
+    "msg_refunded": "❌ {service} 未收到验证码。{price} 已退回您的余额。\n换个国家试试——成功才付款。",
     "msg_credited": "💰 <b>已为您的余额充值 {amount}。</b>\n余额：<b>{balance}</b>",
     "msg_debited": "💰 已从您的余额扣除 {amount}。余额：<b>{balance}</b>",
     'err_no_credit': '💰 余额不足：价格 <b>{price}</b>，您的余额 <b>{available}</b>。\n\n如需充值，请把您的 ID <code>{id}</code> 发给 {support}。',
@@ -173,9 +173,9 @@ T = {
     'btn_email_again': '📧 再来一个邮箱',
     'email_st_waiting': '⏳ 正在等待邮件 — 剩余 <b>{left}</b>',
     'email_st_received': '✅ <b>已收到邮件</b>',
-    'email_st_expired': '⌛ 没有收到邮件 — {price} 已退回余额',
+    'email_st_expired': '❌ 没有收到邮件 — {price} 已退回余额',
     'email_card_held': '💵 已预留 {price} — 收到邮件才扣费',
-    'email_msg_refunded': '⌛ 没有收到来自 {site} 的邮件。{price} 已退回您的余额。\n换一种邮箱类型试试 — 成功才付费。',
+    'email_msg_refunded': '❌ 没有收到来自 {site} 的邮件。{price} 已退回您的余额。\n换一种邮箱类型试试 — 成功才付费。',
     'email_st_buying': '⏳ 正在准备您的邮箱…',
     'email_st_failed': '❌ 无法获取邮箱 — {price} 已退回余额',
     'email_card_title': '📧 <b>{site}</b>',
@@ -274,4 +274,10 @@ T = {
     # the terms of use (menu button and /terms); {orders} = the My orders button's label
     "btn_terms": '📜 条款',
     "terms_text": '📜 <b>使用条款</b>\n\n<b>1. 用于接收验证码的号码</b>\n• 您获得的是用于接收验证码的临时虚拟号码，它不是账号，也不归您所有。\n• 应用是否接受该号码，以及之后是否限制或封禁账号，由该应用决定。无法保证注册成功。\n\n<b>2. 收到验证码才付费</b>\n• 下单时冻结价格，只有收到验证码时才扣款。没有验证码，不收费。\n• 收到验证码即视为订单已交付。被应用拒绝的验证码，或之后被限制的账号，不予退款。\n• 订单期间同一号码收到的更多验证码不额外收费。\n\n<b>3. 取消订单</b>\n• 仍在寻找号码的订单可随时取消。\n• 分配号码约 2 分钟后可以取消，在收到验证码之前一直可以取消。\n• 未收到验证码的订单会自动结束（通常在 20 分钟后），不收费。\n\n<b>4. 租用号码</b>\n• 租用时付费。租用后 2 到 20 分钟内、且尚未收到任何短信时，可以退还并获得全额退款。之后租用持续到期满，不予退款。\n\n<b>5. 邮箱验证码</b>\n• 一个邮箱接收您所选网站发来的一封邮件。该邮件到达时扣款。\n\n<b>6. eSIM 和代理</b>\n• eSIM 仅提供移动数据：没有电话号码、通话或短信。购买时付费，已交付的 eSIM 不予退款。\n• 代理套餐购买时付费，有效期 30 天；未用完的流量随套餐一起过期。其登录名和密码保留在订单中（{orders}）。\n\n<b>7. 余额与支付</b>\n• 余额只能用于在此购买，不能提现或退款，法律另有规定的除外。\n• 使用加密货币付款时，请在付款链接过期前，通过显示的网络发送准确金额。通过其他网络或过期后发送的资金可能会丢失。\n\n<b>8. 验证码接收与价格</b>\n• 并非每个号码都能收到验证码，这由应用决定。您的 IP 地址、设备和反复尝试都可能有影响。如果没有收到验证码，请稍等或换一个国家。\n• 价格和库存随时变化。购买前您总能看到价格。\n\n<b>9. 合理使用</b>\n• 禁止滥用、欺诈和自动化批量请求。为阻止滥用，可能会暂停某个账号或服务的购买。\n• 请合法使用本服务，并遵守您所注册应用的规则。对于被应用暂停或封禁的账号，我们不承担责任。\n\n<b>10. 客服支持</b>\n• 联系客服时请提供订单信息并简要描述问题。切勿向任何人透露您的密码。',
+    # order dates and the result marks (the legend under My orders; {zone} = the shop's time zone)
+    "orders_legend": "✅ 已收到验证码 · ❌ 未收到，未扣费\n🕒 时间：{zone}",
+    "card_bought": "🕒 下单时间：{when}",
+    # posts to the shop owner's channel (app/channel.py)
+    "ch_deposit": "💰 <b>充值到账</b>",
+    "ch_button": "🛒 在机器人中下单",
 }
