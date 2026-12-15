@@ -904,28 +904,38 @@ def channel_screen(reseller: Reseller, note: str = ""):
     """Admin → 📢 Channel: posts to the owner's own channel (app/channel.py)."""
     lines = ["📢 <b>Channel posts</b>", ""]
     kb = InlineKeyboardBuilder()
-    if not channel.connected(reseller):
-        lines += ["Show your channel that your shop is alive: I can post there each time a customer receives a code "
-                  "(one-time numbers, rented numbers and email) and each time a top-up is added.", "",
-                  "A post never shows who the customer is. The number is masked "
-                  f"(<code>{channel.mask_phone('6283176108113')}</code>) and a top-up shows a masked ID only.", "",
-                  "<b>To connect</b>",
-                  "1. Add me to your channel as an administrator with the right to <b>post messages</b>.",
-                  "2. Tap 🔗 Connect a channel, then forward me any post from that channel (or send its @username)."]
-        kb.button(text="🔗 Connect a channel", callback_data=Adm(a="channel"))
-        sizes = [1]
-    else:
-        codes, deps = reseller.channel_codes != 0, reseller.channel_deposits != 0
-        lines += [f"Channel: <b>{esc(reseller.channel_title or str(reseller.channel_id))}</b>",
-                  ("⚠️ I can't post there right now. Make me an administrator of the channel with the right to post "
-                   "messages, then tap 🔁 Try again." if reseller.channel_err else "✅ Connected."), "",
-                  f"Codes received (numbers, rentals, email): <b>{'on' if codes else 'off'}</b>",
-                  f"Top-ups added: <b>{'on' if deps else 'off'}</b>", "",
-                  "<i>Numbers and customer IDs are masked in every post.</i>"]
+    codes, deps = reseller.channel_codes != 0, reseller.channel_deposits != 0
+    switch_lines = [f"Codes received (numbers, rentals, email): <b>{'on' if codes else 'off'}</b>",
+                    f"Top-ups added: <b>{'on' if deps else 'off'}</b>"]
+
+    def switches():
         kb.button(text="🔕 Codes: turn off" if codes else "🔔 Codes: turn on",
                   callback_data=Adm(a="chan_codes", arg="off" if codes else "on"))
         kb.button(text="🔕 Top-ups: turn off" if deps else "🔔 Top-ups: turn on",
                   callback_data=Adm(a="chan_deps", arg="off" if deps else "on"))
+
+    if not channel.connected(reseller):
+        # The switches are shown before a channel is connected too (an owner looked for the
+        # on/off options and found only "Connect"); the choice is kept and used once connected.
+        lines += ["Show your channel that your shop is alive: I can post there each time a customer receives a code "
+                  "(one-time numbers, rented numbers and email) and each time a top-up is added.", "",
+                  "A post never shows who the customer is. The number is masked "
+                  f"(<code>{channel.mask_phone('6283176108113')}</code>) and a top-up shows a masked ID only.", "",
+                  "<b>What to post</b> (you can change it here at any time, also after connecting)",
+                  *switch_lines, "",
+                  "<b>To connect</b>",
+                  "1. Add me to your channel as an administrator with the right to <b>post messages</b>.",
+                  "2. Tap 🔗 Connect a channel, then forward me any post from that channel (or send its @username)."]
+        kb.button(text="🔗 Connect a channel", callback_data=Adm(a="channel"))
+        switches()
+        sizes = [1, 2]
+    else:
+        lines += [f"Channel: <b>{esc(reseller.channel_title or str(reseller.channel_id))}</b>",
+                  ("⚠️ I can't post there right now. Make me an administrator of the channel with the right to post "
+                   "messages, then tap 🔁 Try again." if reseller.channel_err else "✅ Connected."), "",
+                  *switch_lines, "",
+                  "<i>Numbers and customer IDs are masked in every post.</i>"]
+        switches()
         kb.button(text="🔁 Try again" if reseller.channel_err else "📨 Send a test post", callback_data=Adm(a="chan_test"))
         kb.button(text="🔗 Change channel", callback_data=Adm(a="channel"))
         kb.button(text="🗑 Disconnect", callback_data=Adm(a="chan_off"))

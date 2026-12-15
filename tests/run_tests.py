@@ -7039,6 +7039,16 @@ async def test_order_dates_and_owner_tools():
     check("not connected: the screen says what is posted, that customers are masked, and how to connect",
           "masked" in session.last_text() and "+62831•••••113" in session.last_text()
           and button(session, "Connect a channel") is not None, session.last_text()[:200])
+    check("not connected: both on/off switches are shown already, with what they are set to",
+          button(session, "Codes: turn off") is not None and button(session, "Top-ups: turn off") is not None
+          and "Top-ups added: <b>on</b>" in session.last_text(), session.last_text()[:400])
+    await dp.feed_update(bot, tap(OWNER, button(session, "Top-ups: turn off")))
+    check("…a switch works before connecting: top-up posts off is kept, the screen says off",
+          (await repo.get_reseller(r.id)).channel_deposits == 0 and "Top-ups added: <b>off</b>" in session.last_text()
+          and button(session, "Top-ups: turn on") is not None and button(session, "Connect a channel") is not None,
+          session.last_text()[:400])
+    await dp.feed_update(bot, tap(OWNER, button(session, "Top-ups: turn on")))
+    check("…and back on", (await repo.get_reseller(r.id)).channel_deposits == 1)
     await dp.feed_update(bot, tap(OWNER, button(session, "Connect a channel")))
     await dp.feed_update(bot, forwarded(chan_id))
     check("a channel where the bot is not an administrator is refused, and nothing is stored",
