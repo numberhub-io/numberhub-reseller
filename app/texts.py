@@ -71,7 +71,7 @@ _EMAIL_WORDING = {"st_waiting", "st_received", "st_expired", "st_buying", "st_fa
 
 
 def order_card(member: Member, order: Order) -> tuple[str, InlineKeyboardMarkup]:
-    from app.selling import now_offer, order_codes
+    from app.selling import another_offered, now_offer, order_codes
     if getattr(order, "kind", "sms") == "rent":
         return rental_card(member, order)
     if getattr(order, "kind", "sms") == "esim":
@@ -158,6 +158,8 @@ def order_card(member: Member, order: Order) -> tuple[str, InlineKeyboardMarkup]
             # request. A customer's own cancel gets no message of its own otherwise.
             kb.button(text=t(lang, "btn_why_no_code"), callback_data=Ord(a="why", id=order.id))
     elif st in ("received", "completed"):
+        if st == "received" and another_offered(order):
+            kb.button(text=t(lang, "btn_another_code"), callback_data=Ord(a="another", id=order.id))
         kb.button(text=t(lang, "btn_new_number"), callback_data=Svc(code=order.service, page=0))
     kb.button(text=t(lang, "btn_menu"), callback_data=Nav(to="menu"))
     if now is not None:

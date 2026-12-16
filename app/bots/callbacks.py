@@ -53,7 +53,7 @@ class BuyOp(CallbackData, prefix="bo"):
 
 
 class Ord(CallbackData, prefix="o"):
-    a: str                     # view | cancel | qr (an eSIM's QR code again)
+    a: str                     # view | cancel | why | another | qr (an eSIM's QR code again)
     id: int
 
 

@@ -283,4 +283,9 @@ T = {
     # the price screen of a route where this app's codes rarely arrive (selling.weak_route)
     "confirm_low": "⚠️ Kode {service} jarang masuk ke nomor {country}. Negara ini lebih sering berhasil:",
     "confirm_low_alone": "⚠️ Kode {service} jarang masuk ke nomor {country}.",
+    # "Another code (free)" on a number that got its code (selling.another_code)
+    "btn_another_code": "🔁 Kode lain (gratis)",
+    "toast_another_sent": "🔁 Beres. Sekarang minta aplikasinya mengirim kode lagi: kode baru akan muncul di sini. Tanpa biaya tambahan.",
+    "toast_another_unsupported": "Nomor ini tidak bisa menerima kode kedua. Beli nomor baru jika perlu.",
+    "toast_another_closed": "Waktu nomor ini sudah habis, jadi tidak bisa menerima kode lagi.",
 }

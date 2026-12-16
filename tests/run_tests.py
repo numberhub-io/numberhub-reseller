@@ -7372,6 +7372,98 @@ async def test_weak_route_warning():
     selling._country_cache.clear()
 
 
+
+async def test_another_code():
+    """A buyer whose code was accepted can ask for another code on the same number,
+    as on NumberHub's own bot: free (charged once), the number keeps its time, and
+    the new code shows on the card. Hidden once the time is over, on a number that
+    has no code, and on one NumberHub refuses for good."""
+    print("another code on the same number")
+    from app.bots.reseller import build_router
+    from app.texts import order_card
+    api = FakeNumberHub()
+    r = await make_reseller(api, bot_id=815)
+    cust = 97001
+    m = await member(r, cust, "5")
+    session = FakeSession()
+    bot = fake_bot(session)
+    runtime._bots[r.id] = bot
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(build_router(r.id))
+
+    def datas():
+        mk = session.last_markup()
+        return [b.callback_data for row in (mk.inline_keyboard if mk else []) for b in row]
+
+    o = await selling.buy(r, m, "wa", "187", None)
+    another = Ord(a="another", id=o.id).pack()
+    await dp.feed_update(bot, tap(cust, Ord(a="view", id=o.id).pack()))
+    check("a number still waiting for its first code has no Another code button", another not in datas(), str(datas()))
+    ok, why = await selling.another_code(r, m, o.id)
+    check("…and asking anyway is refused before NumberHub", not ok and why == "closed" and api.another_calls == [])
+
+    api.set_status(o.nh_id, "received", "123456")
+    await selling.sync_reseller(r)
+    mm = await repo.get_member(m.id)
+    check("the code arrived and the member is charged once", mm.balance == D("4.61") and mm.held == 0,
+          f"{mm.balance}/{mm.held}")
+    await dp.feed_update(bot, tap(cust, Ord(a="view", id=o.id).pack()))
+    check("the card of a number that got its code offers Another code (free)",
+          button(session, "Another code") == another and "(free)" in t("en", "btn_another_code"), str(datas()))
+    await dp.feed_update(bot, tap(cust, another))
+    check("tapping it asks NumberHub once and says how to get the new code",
+          api.another_calls == [o.nh_id] and session.alerts()[-1] == t("en", "toast_another_sent"),
+          str(session.alerts()[-1:]))
+    mm = await repo.get_member(m.id)
+    check("…for free: nothing more charged or held", mm.balance == D("4.61") and mm.held == 0, f"{mm.balance}/{mm.held}")
+    check("…and the button is still there for a third code", button(session, "Another code") == another)
+
+    api.set_status(o.nh_id, "received", "654321")
+    await selling.sync_reseller(r)
+    fresh = await repo.get_order(o.id)
+    text, _ = order_card(m, fresh)
+    mm = await repo.get_member(m.id)
+    check("the second code shows on the card with the first, and the member is still charged once",
+          "654321" in text and "123456" in text and selling.order_codes(fresh) == ["123456", "654321"]
+          and mm.balance == D("4.61") and mm.held == 0, f"{selling.order_codes(fresh)} {mm.balance}")
+
+    bob = await member(r, BOB + 900, "1")
+    ok, why = await selling.another_code(r, bob, o.id)
+    check("another member cannot ask on this number", not ok and why == "not_found" and len(api.another_calls) == 1)
+
+    from app import db as app_db
+    from sqlalchemy import update as sql_update
+    async with app_db.session_factory() as s:
+        await s.execute(sql_update(Order).where(Order.id == o.id)
+                        .values(expires_at=dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)))
+        await s.commit()
+    fresh = await repo.get_order(o.id)
+    _, kb = order_card(m, fresh)
+    shown = [b.callback_data for row in kb.inline_keyboard for b in row]
+    ok, why = await selling.another_code(r, m, o.id)
+    check("once the number's time is over: no button, and a tap is refused before NumberHub",
+          another not in shown and not ok and why == "closed" and len(api.another_calls) == 1, str(shown))
+    await dp.feed_update(bot, tap(cust, another))
+    check("…an old button says the time is over", session.alerts()[-1] == t("en", "toast_another_closed"))
+
+    o2 = await selling.buy(r, m, "wa", "187", None)
+    api.set_status(o2.nh_id, "received", "777000")
+    await selling.sync_reseller(r)
+    api.another_unsupported.add(o2.nh_id)
+    await dp.feed_update(bot, tap(cust, Ord(a="another", id=o2.id).pack()))
+    check("a number that can never get a second code: told so, and the redrawn card has no button",
+          session.alerts()[-1] == t("en", "toast_another_unsupported")
+          and Ord(a="another", id=o2.id).pack() not in datas(), str(datas()))
+    calls = len(api.another_calls)
+    ok, why = await selling.another_code(r, m, o2.id)
+    check("…and NumberHub is not asked again for it", not ok and why == "unsupported" and len(api.another_calls) == calls)
+    for code in LANGS:
+        check(f"{code}: the button says it is free and the texts are there",
+              all(_table(code).get(k) for k in ("btn_another_code", "toast_another_sent",
+                                                 "toast_another_unsupported", "toast_another_closed"))
+              and len(_table(code)["toast_another_sent"]) <= 200)
+
+
 async def main():
     await init_db()
     test_prices()
@@ -7387,7 +7479,8 @@ async def main():
                test_cards_render, test_rupiah_prices_and_qris_fee, test_api_pace,
                test_country_list_switches, test_carrier_choice, test_recovery_keeps_to_its_key,
                test_why_after_cancel, test_get_number_now, test_orders_history, test_terms, test_quiet_shutdown,
-               test_order_dates_and_owner_tools, test_shop_link_and_rental_posts, test_weak_route_warning):
+               test_order_dates_and_owner_tools, test_shop_link_and_rental_posts, test_weak_route_warning,
+               test_another_code):
         try:
             await fn()
         except Exception as exc:  # noqa: BLE001

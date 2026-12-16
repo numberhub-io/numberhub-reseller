@@ -1941,6 +1941,17 @@ def build_router(reseller_id: int) -> Router:
             text, kb = await selling.no_code_message(reseller, member, order, asked=True)
             await c.message.answer(text, reply_markup=kb, disable_web_page_preview=True)
             return
+        if callback_data.a == "another":
+            # "Another code" on a number that got one: free, the number keeps its time,
+            # and the new code shows on this card when it arrives.
+            ok, why = await selling.another_code(reseller, member, order.id)
+            order = await repo.get_order(order.id) or order
+            await _show(c, *order_card(member, order))
+            await repo.set_card(order.id, c.message.chat.id, c.message.message_id)
+            await c.answer(t(lang, "toast_another_sent") if ok else
+                           t(lang, {"unsupported": "toast_another_unsupported", "busy": "err_busy"}
+                             .get(why, "toast_another_closed")), show_alert=True)
+            return
         if callback_data.a == "cancel":
             ok, why, secs = await selling.cancel(reseller, member, order.id)
             order = await repo.get_order(order.id)

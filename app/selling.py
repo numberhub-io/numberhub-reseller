@@ -1785,6 +1785,65 @@ async def cancel(reseller: Reseller, member: Member, order_id: int) -> tuple[boo
     return bool(body.get("ok")), None if body.get("ok") else "closed", 0
 
 
+# ─── "Another code" on a number that got one ─────────────────────────────────
+# A buyer whose code was accepted may need the same number again a moment later
+# (a second step, a code typed wrong). NumberHub gives another code on the same
+# number for free and keeps the number's time; the shop charged its price once
+# and charges nothing more. The order sync already shows every new code.
+_another_busy: set[int] = set()
+_another_refused: set[int] = set()     # numbers NumberHub said can never get a second code
+
+
+def another_offered(order: Order) -> bool:
+    """Show "Another code" on this order's card: an SMS number that got a code and is
+    still inside its time, and not one NumberHub refused for good."""
+    if getattr(order, "kind", "sms") != "sms" or order.nh_id is None or order.id in _another_refused:
+        return False
+    if order.status in Order.OPEN + Order.TERMINAL or not order_codes(order):
+        return False
+    exp = order.expires_at
+    if exp is None:
+        return True
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=dt.timezone.utc)
+    return exp > dt.datetime.now(dt.timezone.utc)
+
+
+async def another_code(reseller: Reseller, member: Member, order_id: int) -> tuple[bool, str | None]:
+    """A member asks for another code on their own number. Returns (asked, reason):
+    reason = not_found | closed | unsupported | busy."""
+    order = await repo.get_order(order_id)
+    if order is None or order.member_id != member.id or order.nh_id is None:
+        return False, "not_found"
+    if order.id in _another_refused:
+        return False, "unsupported"
+    if not another_offered(order):
+        return False, "closed"
+    cli = client_for(reseller.id)
+    if cli is None or order.id in _another_busy:
+        return False, "busy"
+    _another_busy.add(order.id)
+    try:
+        nh = await cli.another_code(order.nh_id)
+    except NumberHubError as exc:
+        if exc.code == "another_unsupported":
+            _another_refused.add(order.id)
+            return False, "unsupported"
+        if exc.status == 404:
+            return False, "not_found"
+        if exc.status == 409:
+            return False, "closed"
+        return False, "busy"
+    except Exception:  # noqa: BLE001 - a network fault: nothing changed for the member
+        log.warning("another code for order %s failed", order.id, exc_info=True)
+        return False, "busy"
+    finally:
+        _another_busy.discard(order.id)
+    if isinstance(nh, dict) and nh:
+        await repo.apply_nh_state(order.id, nh)
+    return True, None
+
+
 # ─── "Get a number now" on a queued number ───────────────────────────────────
 # A queued number waits for one at the price it was bought at. When numbers are
 # there at a higher price, NumberHub says so on the order (`price_now`) and moves it

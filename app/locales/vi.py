@@ -283,4 +283,9 @@ T = {
     # the price screen of a route where this app's codes rarely arrive (selling.weak_route)
     "confirm_low": "⚠️ Mã {service} hiếm khi về số {country}. Các quốc gia này nhận tốt hơn:",
     "confirm_low_alone": "⚠️ Mã {service} hiếm khi về số {country}.",
+    # "Another code (free)" on a number that got its code (selling.another_code)
+    "btn_another_code": "🔁 Mã khác (miễn phí)",
+    "toast_another_sent": "🔁 Xong. Bây giờ hãy yêu cầu ứng dụng gửi lại mã: mã mới sẽ hiện ở đây. Không tính thêm phí.",
+    "toast_another_unsupported": "Số này không nhận được mã thứ hai. Hãy mua số mới nếu bạn cần.",
+    "toast_another_closed": "Số này đã hết thời gian nên không nhận thêm mã được nữa.",
 }

@@ -53,6 +53,8 @@ class FakeNumberHub:
         self.lose_replies = 0                        # POSTs that act, then "time out"
         self.cancel_lock = 0                         # seconds_remaining for DELETE
         self.why_no_code: dict[int, dict] = {}       # nh_id -> the why_no_code a number carries
+        self.another_calls: list[int] = []           # POST /numbers/{id}/another, by nh_id
+        self.another_unsupported: set[int] = set()   # numbers that can never get a second code
         self.cancel_code_first = False
         self.reject_key = False
         # (service, country) -> the price POST /numbers really reserves, when the
@@ -401,6 +403,20 @@ class FakeNumberHub:
             return self._json(200, {"orders": [self.public(o) for o in rows[:limit]]})
         if request.method == "POST" and path.startswith("/numbers/") and path.endswith("/now"):
             return self._now(request, int(path.split("/")[2]))
+        if request.method == "POST" and path.startswith("/numbers/") and path.endswith("/another"):
+            # As NumberHub answers it: free, nothing held; a number whose source never
+            # sends a second SMS is refused for good (409); one not "received" is a 502.
+            nh_id = int(path.split("/")[2])
+            o = self.orders.get(nh_id)
+            if o is None or o.get("kind", "sms") != "sms":
+                return self._json(404, {"error": "not_found"})
+            if nh_id in self.another_unsupported:
+                return self._json(409, {"error": "another_unsupported",
+                                        "message": "This number cannot receive another code. Buy a new number if you need one."})
+            if o["status"] != "received":
+                return self._json(502, {"error": "another_failed"})
+            self.another_calls.append(nh_id)
+            return self._json(200, {"ok": True, "number": self.public(o)})
         if path.startswith("/numbers/"):
             nh_id = int(path.split("/")[2])
             o = self.orders.get(nh_id)

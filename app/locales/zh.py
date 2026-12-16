@@ -283,4 +283,9 @@ T = {
     # the price screen of a route where this app's codes rarely arrive (selling.weak_route)
     "confirm_low": "⚠️ {service} 的验证码很少能发到{country}的号码。这些国家更容易收到：",
     "confirm_low_alone": "⚠️ {service} 的验证码很少能发到{country}的号码。",
+    # "Another code (free)" on a number that got its code (selling.another_code)
+    "btn_another_code": "🔁 再收一个验证码（免费）",
+    "toast_another_sent": "🔁 已完成。现在请在应用里再次请求发送验证码，新验证码会显示在这里。不额外收费。",
+    "toast_another_unsupported": "这个号码无法再接收第二个验证码。如有需要，请购买新号码。",
+    "toast_another_closed": "这个号码的使用时间已结束，无法再接收验证码。",
 }

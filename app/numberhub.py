@@ -304,6 +304,13 @@ class NumberHub:
     async def cancel(self, nh_id: int) -> dict:
         return await self._req("DELETE", f"/numbers/{nh_id}")
 
+    async def another_code(self, nh_id: int) -> dict:
+        """Ask for another code on a number that got one (POST /numbers/{id}/another).
+        Free at NumberHub: a number is billed once, nothing is held, and the number
+        keeps the time it had. Returns the number. 409 another_unsupported = this
+        number can never get a second code; another 409 = it is not open any more."""
+        return (await self._req("POST", f"/numbers/{int(nh_id)}/another"))["number"]
+
     async def order_of(self, nh_id: int, kind: str = "sms") -> dict:
         """One order of this account, asked for as what it is. Each kind has its own
         address, and a mailbox or a rented number asked about as a number answers "not
